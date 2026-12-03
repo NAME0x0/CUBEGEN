@@ -1,6 +1,6 @@
 # CUBEGEN Phase 6 release QA
 
-Local release checks passed. First publication was approved for the public `NAME0x0/CUBEGEN` repository, GitHub Pages, and the `cubegen` Vercel project on Hobby. The first-party source and deployed app use the [MIT license](../LICENSE).
+Local release checks passed. CUBEGEN is published in the public `NAME0x0/CUBEGEN` repository, with GitHub Pages and a Vercel Hobby deployment. The first-party source and deployed app use the [MIT license](../LICENSE). [Repository](https://github.com/NAME0x0/CUBEGEN) · [GitHub Pages](https://name0x0.github.io/CUBEGEN/) · [Vercel](https://cubegen-ten.vercel.app/)
 
 ## Release changes
 
@@ -34,7 +34,7 @@ Reference move evidence comes from the checked-in destination-to-source tables a
 
 Vite generated `dist/licenses/third-party.md` for the ten npm packages found in the production bundle. The installed React Three Fiber tarball omits the license text, so the static license directory supplies the exact `v9.8.2` upstream MIT text. Its Git blob hash matched `493cfb3c8335c31bea327e0e27a8cb22004111d7`. The React notice covers the Meta React Reconciler code embedded in Fiber. A separate MIT notice covers the vendored Cube.js code in the solver and strategy workers. [Vite license output](https://vite.dev/config/build-options.html#build-license) · [React Three Fiber LICENSE](https://github.com/pmndrs/react-three-fiber/blob/v9.8.2/LICENSE) · [Vendored Cube.js notice](../public/licenses/cubejs.txt)
 
-The configured GitHub Actions workflow uses Ubuntu, Node 24, `npm ci`, and `npm run check`. The YAML parsed and both action tags resolved upstream. The hosted workflow has yet to run. [Workflow](../.github/workflows/ci.yml) · [Checkout v7](https://github.com/actions/checkout/releases/tag/v7) · [Setup Node v7](https://github.com/actions/setup-node/releases/tag/v7)
+GitHub Actions passed on Ubuntu using Node 24, `npm ci`, and `npm run check`. [Quality checks](https://github.com/NAME0x0/CUBEGEN/actions/runs/47062728214) · [Workflow](../.github/workflows/ci.yml)
 
 ### Performance
 
@@ -44,8 +44,14 @@ In the final full workflow, a normal animated `U` turn reached the queue in 9 ms
 
 Implementation and integration were handled by the primary agent. The dependency inventory, alternate-base verification, and Strategy Lab accessibility work used `gpt-6.2-sol/medium`. An independent integration review used `gpt-6.2-astra/high` and identified the additional tutor focus cases verified above.
 
-## Publication acceptance and remaining risk
+## Hosted verification
 
-After the actual targets are approved, run CI from the published repository, import it into the selected Vercel project using the Vite preset, and repeat the worker, interaction, and privacy smoke checks on the resulting site. Record the observed commit and deployment URLs at that point. [Vercel Git integration](https://vercel.com/docs/git) · [Vite on Vercel](https://vercel.com/docs/frameworks/frontend/vite)
+The initial public commit was `063e7b6`. GitHub Pages ran the Vite build at `/CUBEGEN/` and serves it over HTTPS. Vercel built at `/` using `npm ci`, Node 24, and the Vite preset. The Vercel project is linked to `NAME0x0/CUBEGEN`. Both sites serve the first-party MIT notice. [Initial commit](https://github.com/NAME0x0/CUBEGEN/commit/063e7b6) · [Pages deployment](https://github.com/NAME0x0/CUBEGEN/actions/runs/47062728141) · [Initial Vercel deployment](https://vercel.com/name0x0s-projects/cubegen/6eGfHMZCLmAreJUVWnimdUjvi5YG)
 
-The largest build chunk remains the lazy 3D view, about 941 kB minified and 248 kB gzip. Vite emits its size warning. Local software-WebGL timings vary and leave real-device performance unresolved. Native mobile, screen-reader output, other browser engines, hosted behavior, and hosted CI remain untested. The npm audit covers known registry advisories at the time of execution.
+Chromium repeated the traced solve, inference, certificate, and benchmark export on both production URLs. All four workers loaded from each site's expected path. The desktop flow had no request failures or uncaught errors, and emulated mobile verified the keyboard and touch paths with WebGL disabled.
+
+Vercel reported that `cubegen.vercel.app` is in use and inaccessible from this Hobby workspace. It assigned and verified `cubegen-ten.vercel.app`.
+
+## Remaining risk
+
+The largest build chunk remains the lazy 3D view, about 941 kB minified and 248 kB gzip. Vite emits its size warning. Local software-WebGL timings vary and leave real-device performance unresolved. Native mobile, screen-reader output, and other browser engines remain untested. The npm audit covers known registry advisories at the time of execution.

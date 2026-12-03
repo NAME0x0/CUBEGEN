@@ -4,11 +4,13 @@ A feature-first, session-only Rubik's Cube intelligence lab. The authoritative s
 
 ## Current gate
 
-Phase 6 covers release QA and publication to GitHub Pages and Vercel. [Phase 6 verification](docs/PHASE_6.md) · [Phase 5 verification](docs/PHASE_5.md) · [Phase 4 verification](docs/PHASE_4.md) · [Phase 3 verification](docs/PHASE_3.md) · [Phase 2 verification](docs/PHASE_2.md) · [Phase 1 verification](docs/PHASE_1.md)
+The public release is live on GitHub Pages and Vercel Hobby. [GitHub Pages](https://name0x0.github.io/CUBEGEN/) · [Vercel](https://cubegen-ten.vercel.app/)
+
+[Phase 6 verification](docs/PHASE_6.md) · [Phase 5 verification](docs/PHASE_5.md) · [Phase 4 verification](docs/PHASE_4.md) · [Phase 3 verification](docs/PHASE_3.md) · [Phase 2 verification](docs/PHASE_2.md) · [Phase 1 verification](docs/PHASE_1.md)
 
 ## Run locally
 
-Use Node >=22.12 and npm. The initial local verification used Node 25.6.1; CI is configured for Node 24 but has not run remotely.
+Use Node >=22.12 and npm. The local release check used Node 25.6.1. GitHub Actions and the Vercel project use Node 24.
 
 ```text
 npm ci
