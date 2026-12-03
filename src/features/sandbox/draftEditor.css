@@ -1,0 +1,234 @@
+.draft-editor {
+  container-type: inline-size;
+  display: grid;
+  gap: 16px;
+  padding-bottom: 16px;
+}
+
+.draft-editor > :not(.panel-heading) {
+  margin-inline: 16px;
+}
+
+.draft-editor .panel-heading {
+  align-items: start;
+  margin-bottom: 0;
+}
+
+.draft-editor .panel-heading .muted {
+  margin-top: 3px;
+}
+
+.draft-editor-status,
+.draft-editor-paint,
+.draft-editor-face,
+.draft-editor-tools form {
+  display: grid;
+  align-content: start;
+  justify-items: start;
+  gap: 8px;
+  min-width: 0;
+}
+
+.draft-editor-status:has(
+  > .draft-editor-check:only-child > [role='status']:empty:only-child
+) {
+  display: none;
+}
+
+.draft-editor-status {
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 10px 12px;
+  background: var(--surface);
+  font-size: 14px;
+}
+
+.draft-editor-status p {
+  overflow-wrap: anywhere;
+}
+
+.draft-editor-diagnostics {
+  margin: 0;
+  padding-left: 19px;
+}
+
+.draft-editor-diagnostics li + li {
+  margin-top: 4px;
+}
+
+.draft-editor-status details .draft-editor-diagnostics {
+  margin-top: 6px;
+}
+
+.draft-editor-text-button {
+  display: inline;
+  min-height: 0;
+  padding: 0 2px;
+  border: 0;
+  color: var(--accent);
+  background: transparent;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.draft-editor-check,
+.draft-editor-question {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+}
+
+.draft-editor-faces {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 5px;
+}
+
+.draft-editor-faces button {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 8px;
+  text-align: left;
+}
+
+.draft-editor-faces button[aria-pressed='true'] {
+  border-color: var(--accent);
+  background: var(--surface);
+}
+
+.draft-editor-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+}
+
+.draft-editor-face-count {
+  color: var(--muted);
+  font: 11px var(--mono);
+}
+
+.draft-editor-workbench {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 16px;
+}
+
+.draft-editor-workbench h3 {
+  margin: 0;
+  font-size: 15px;
+}
+
+.draft-editor-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 5px;
+  width: min(100%, 230px);
+  margin-top: 3px;
+}
+
+.draft-editor-square {
+  position: relative;
+  display: grid;
+  place-items: center;
+  aspect-ratio: 1;
+  min-height: 0;
+  padding: 0;
+  border: 2px solid transparent;
+  border-radius: 7px;
+  font: 650 19px var(--mono);
+  scroll-margin-top: calc(var(--header-height) + 10px);
+}
+
+.draft-editor-square[data-inferred='true'] {
+  border-style: dashed;
+  border-color: currentColor;
+}
+
+.draft-editor-square[data-inferred='true']:hover {
+  border-color: currentColor;
+}
+
+.draft-editor-square-mark {
+  position: absolute;
+  right: 4px;
+  bottom: 3px;
+  font-size: 12px;
+}
+
+.draft-editor-square[data-invalid='true'] {
+  box-shadow: inset 0 0 0 2px #481929;
+}
+
+.draft-editor-square[data-question='true'] {
+  border-color: var(--accent);
+}
+
+.draft-editor-square:is([aria-pressed='true'], :focus-visible) {
+  z-index: 1;
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.draft-editor-swatches {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 5px;
+  width: 100%;
+}
+
+.draft-editor-swatches button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  min-height: 33px;
+  padding-inline: 7px;
+}
+
+.draft-editor-swatches button[aria-pressed='true'] {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.draft-editor-swatch-key {
+  font: 650 11px var(--mono);
+}
+
+.draft-editor-next {
+  margin-top: 4px;
+}
+
+.draft-editor-tools {
+  display: grid;
+  justify-items: start;
+  gap: 9px;
+  border-top: 1px solid var(--line);
+  padding-top: 12px;
+}
+
+.draft-editor-tools details {
+  width: 100%;
+}
+
+.draft-editor-tools form {
+  padding-top: 8px;
+}
+
+@container (max-width: 395px) {
+  .draft-editor-workbench {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .draft-editor-swatches {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@container (max-width: 305px) {
+  .draft-editor-faces {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}

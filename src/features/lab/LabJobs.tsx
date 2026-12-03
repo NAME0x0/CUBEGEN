@@ -55,7 +55,7 @@ const metric = new Intl.NumberFormat(undefined, { maximumFractionDigits: 2 })
 function Summary({ name, data }: { name: string; data: BenchmarkSummary }) {
   return (
     <section className="lab-block lab-stack" aria-label={name}>
-      <h4>{name}</h4>
+      <h5>{name}</h5>
       <p>
         {data.verified} / {data.scheduled} solved and replay-verified ·{' '}
         {data.withinBudget} within HTM budget
@@ -261,7 +261,10 @@ type Props = {
 
 export function LabJobs({ start, word, onInspect }: Props) {
   const [request, setRequest] = useState<LabRequest | null>(null)
-  const [notice, setNotice] = useState('')
+  const [notice, setNotice] = useState<{
+    kind: LabRequest['kind']
+    label: string
+  } | null>(null)
   const [discovery, setDiscovery] = useState<{
     result: DiscoveryResult
     config: DiscoveryConfig
@@ -271,10 +274,10 @@ export function LabJobs({ start, word, onInspect }: Props) {
   const nextId = useRef(1)
   const liveRequest = useRef<number | null>(null)
   const cancelButton = useRef<HTMLButtonElement>(null)
-  const discoverySummary = useRef<HTMLElement>(null)
+  const discoveryHeading = useRef<HTMLHeadingElement>(null)
   const discoverySubmit = useRef<HTMLButtonElement>(null)
   const benchmarkSubmit = useRef<HTMLButtonElement>(null)
-  const benchmarkSummary = useRef<HTMLElement>(null)
+  const benchmarkHeading = useRef<HTMLHeadingElement>(null)
   const [alphabet, setAlphabet] = useState<readonly Face[]>(FACES)
   const [bounds, setBounds] = useState(initialLimits)
   const [goals, setGoals] = useState<readonly MacroGoal[]>(['white-layer'])
@@ -304,7 +307,7 @@ export function LabJobs({ start, word, onInspect }: Props) {
       if (closed || !request || liveRequest.current !== request.id) return
       liveRequest.current = null
       release()
-      setNotice(label)
+      setNotice({ kind: request.kind, label })
       if (request.kind === 'benchmark') setBenchmarkNotice(label)
       restoreJobFocus(request.kind)
       setRequest(null)
@@ -322,7 +325,7 @@ export function LabJobs({ start, word, onInspect }: Props) {
         )
           return
         if (data.type === 'progress') {
-          setNotice(data.label)
+          setNotice({ kind: request.kind, label: data.label })
           if (data.benchmark) setBenchmark(data.benchmark)
         } else if (data.type === 'discovery' && request.kind === 'discovery') {
           setDiscovery({ result: data.result, config: request.config })
@@ -349,7 +352,7 @@ export function LabJobs({ start, word, onInspect }: Props) {
 
   function run(next: LabRequest) {
     liveRequest.current = next.id
-    setNotice('Starting strategy worker…')
+    setNotice({ kind: next.kind, label: 'Starting strategy worker…' })
     setRequest(next)
   }
 
@@ -357,9 +360,9 @@ export function LabJobs({ start, word, onInspect }: Props) {
     if (document.activeElement !== cancelButton.current) return
     const submit =
       kind === 'discovery' ? discoverySubmit.current : benchmarkSubmit.current
-    const summary =
-      kind === 'discovery' ? discoverySummary.current : benchmarkSummary.current
-    if (submit?.disabled) summary?.focus()
+    const heading =
+      kind === 'discovery' ? discoveryHeading.current : benchmarkHeading.current
+    if (submit?.disabled) heading?.focus()
     else submit?.focus()
   }
 
@@ -368,7 +371,10 @@ export function LabJobs({ start, word, onInspect }: Props) {
     liveRequest.current = null
     restoreJobFocus(request.kind)
     setRequest(null)
-    setNotice('Experiment cancelled. Pending work remains unverified.')
+    setNotice({
+      kind: request.kind,
+      label: 'Experiment cancelled. Pending work remains unverified.',
+    })
     if (request.kind === 'benchmark') setBenchmarkNotice('Benchmark cancelled.')
   }
 
@@ -415,149 +421,205 @@ export function LabJobs({ start, word, onInspect }: Props) {
   }
 
   return (
-    <div className="lab-stack">
-      <p className="lab-job-status" role="status">
-        {notice}
-      </p>
-      <details className="lab-block">
-        <summary ref={discoverySummary}>Discover bounded macro effects</summary>
+    <>
+      <section className="panel lab-stage" aria-labelledby="discovery-title">
+        <header className="lab-stack">
+          <h3 id="discovery-title" ref={discoveryHeading} tabIndex={-1}>
+            Discover alternatives
+          </h3>
+          <p className="muted">
+            Search for new effects from the starting cube, or find other words
+            with the exact same effect as the inspected word.
+          </p>
+        </header>
         <form className="lab-stack" onSubmit={discover}>
-          <fieldset className="lab-stack" disabled={request !== null}>
-            <legend>Search options</legend>
-            <div
-              className="lab-inline"
-              aria-label="Allowed outer faces"
-              role="group"
-            >
-              {FACES.map((face) => (
-                <label key={face} className="check-label">
-                  <input
-                    type="checkbox"
-                    checked={alphabet.includes(face)}
-                    onChange={(event) =>
-                      setAlphabet(
-                        event.currentTarget.checked
-                          ? [...alphabet, face]
-                          : alphabet.filter((option) => option !== face),
-                      )
-                    }
-                  />
-                  {face}
-                </label>
-              ))}
-            </div>
-            <div className="lab-fields">
-              {limits.map(({ key, label }) => (
-                <label key={key}>
-                  {label}
-                  <input
-                    type="number"
-                    min="1"
-                    max={DISCOVERY_CAPS[key]}
-                    step="1"
-                    required
-                    value={bounds[key]}
-                    onChange={(event) =>
-                      setBounds({ ...bounds, [key]: event.currentTarget.value })
-                    }
-                  />
-                </label>
-              ))}
-            </div>
-            <p className="muted">
-              Each plain outer turn adds one depth level and one expanded turn.
-              The smaller bound limits expansion.
-            </p>
-            <div
-              className="lab-inline"
-              aria-label="Joint end goals"
-              role="group"
-            >
-              {goalNames.map((goal) => (
-                <label key={goal} className="check-label">
-                  <input
-                    type="checkbox"
-                    checked={goals.includes(goal)}
-                    onChange={(event) =>
-                      setGoals(
-                        event.currentTarget.checked
-                          ? [...goals, goal]
-                          : goals.filter((value) => value !== goal),
-                      )
-                    }
-                  />
-                  {LAB_GOALS[goal]}
-                </label>
-              ))}
-            </div>
-            <div className="lab-fields">
-              <label>
-                Protect a goal
-                <select
-                  value={protect ?? ''}
-                  onChange={(event) =>
-                    setProtect(
-                      (event.currentTarget.value || null) as MacroGoal | null,
-                    )
-                  }
-                >
-                  <option value="">None</option>
-                  {goalNames.map((goal) => (
-                    <option key={goal} value={goal}>
-                      {LAB_GOALS[goal]}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label>
-                Protect an oriented slot
-                <select
-                  value={piece}
-                  onChange={(event) => setPiece(event.currentTarget.value)}
-                >
-                  <option value="">None</option>
-                  {pieceNames.map((name) => (
-                    <option key={name}>{name}</option>
-                  ))}
-                </select>
-              </label>
-            </div>
-            <label className="check-label">
-              <input
-                type="checkbox"
-                checked={throughout}
-                onChange={(event) => setThroughout(event.currentTarget.checked)}
-              />
-              Check protection after every turn
-            </label>
-            <label className="check-label">
-              <input
-                type="checkbox"
-                checked={alternate}
-                onChange={(event) => setAlternate(event.currentTarget.checked)}
-              />
-              Find alternate words with the inspected effect
-            </label>
-          </fieldset>
-          <div className="button-row">
-            <button
-              ref={discoverySubmit}
-              className="primary"
-              type="submit"
-              disabled={!canDiscover}
-              aria-disabled={request !== null || undefined}
-            >
-              Run discovery
-            </button>
-            {request?.kind === 'discovery' && (
-              <button ref={cancelButton} type="button" onClick={cancel}>
-                Cancel discovery
-              </button>
+          <p className="lab-context">
+            {alternate ? (
+              <>
+                <strong>Match exact effect</strong> ·{' '}
+                {word ? <code>{word}</code> : 'Enter a valid word to match.'}
+              </>
+            ) : (
+              <>
+                <strong>End goals</strong> ·{' '}
+                {goals.map((goal) => LAB_GOALS[goal]).join(' + ') ||
+                  'Select at least one goal.'}
+              </>
             )}
+          </p>
+          {alphabet.length === 0 && (
+            <p className="muted">Select at least one allowed outer face.</p>
+          )}
+          <details
+            className="lab-block"
+            onInvalid={(event) => {
+              event.currentTarget.open = true
+            }}
+          >
+            <summary>Search options</summary>
+            <fieldset
+              className="lab-stack"
+              aria-label="Discovery search options"
+              disabled={request !== null}
+            >
+              <label className="check-label">
+                <input
+                  type="checkbox"
+                  checked={alternate}
+                  onChange={(event) =>
+                    setAlternate(event.currentTarget.checked)
+                  }
+                />
+                Find alternate words with the inspected effect
+              </label>
+              <p>
+                <strong>Allowed outer faces</strong>
+              </p>
+              <div
+                className="lab-inline"
+                aria-label="Allowed outer faces"
+                role="group"
+              >
+                {FACES.map((face) => (
+                  <label key={face} className="check-label">
+                    <input
+                      type="checkbox"
+                      checked={alphabet.includes(face)}
+                      onChange={(event) =>
+                        setAlphabet(
+                          event.currentTarget.checked
+                            ? [...alphabet, face]
+                            : alphabet.filter((option) => option !== face),
+                        )
+                      }
+                    />
+                    {face}
+                  </label>
+                ))}
+              </div>
+              <div className="lab-fields lab-field-row">
+                {limits.map(({ key, label }) => (
+                  <label key={key}>
+                    {label}
+                    <input
+                      type="number"
+                      min="1"
+                      max={DISCOVERY_CAPS[key]}
+                      step="1"
+                      required
+                      value={bounds[key]}
+                      onChange={(event) =>
+                        setBounds({
+                          ...bounds,
+                          [key]: event.currentTarget.value,
+                        })
+                      }
+                    />
+                  </label>
+                ))}
+              </div>
+              <p className="muted">
+                Each plain outer turn adds one depth level and one expanded
+                turn. The smaller bound limits expansion.
+              </p>
+              <p>
+                <strong>Joint end goals</strong>
+              </p>
+              <div
+                className="lab-inline"
+                aria-label="Joint end goals"
+                role="group"
+              >
+                {goalNames.map((goal) => (
+                  <label key={goal} className="check-label">
+                    <input
+                      type="checkbox"
+                      checked={goals.includes(goal)}
+                      onChange={(event) =>
+                        setGoals(
+                          event.currentTarget.checked
+                            ? [...goals, goal]
+                            : goals.filter((value) => value !== goal),
+                        )
+                      }
+                    />
+                    {LAB_GOALS[goal]}
+                  </label>
+                ))}
+              </div>
+              <div className="lab-fields">
+                <label>
+                  Protect a goal
+                  <select
+                    value={protect ?? ''}
+                    onChange={(event) =>
+                      setProtect(
+                        (event.currentTarget.value || null) as MacroGoal | null,
+                      )
+                    }
+                  >
+                    <option value="">None</option>
+                    {goalNames.map((goal) => (
+                      <option key={goal} value={goal}>
+                        {LAB_GOALS[goal]}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label>
+                  Protect an oriented slot
+                  <select
+                    value={piece}
+                    onChange={(event) => setPiece(event.currentTarget.value)}
+                  >
+                    <option value="">None</option>
+                    {pieceNames.map((name) => (
+                      <option key={name}>{name}</option>
+                    ))}
+                  </select>
+                </label>
+              </div>
+              <label className="check-label">
+                <input
+                  type="checkbox"
+                  checked={throughout}
+                  onChange={(event) =>
+                    setThroughout(event.currentTarget.checked)
+                  }
+                />
+                Check protection after every turn
+              </label>
+            </fieldset>
+          </details>
+          <div className="lab-job-actions">
+            <div className="button-row">
+              <button
+                ref={discoverySubmit}
+                type="submit"
+                disabled={!canDiscover}
+                aria-disabled={request !== null || undefined}
+              >
+                {request?.kind === 'discovery'
+                  ? 'Discovering…'
+                  : 'Run discovery'}
+              </button>
+              {request?.kind === 'discovery' && (
+                <button ref={cancelButton} type="button" onClick={cancel}>
+                  Cancel discovery
+                </button>
+              )}
+            </div>
+            <p className="lab-job-status" role="status">
+              {notice?.kind === 'discovery' && notice.label}
+            </p>
           </div>
         </form>
         {discovery && (
-          <div className="lab-stack">
+          <section
+            className="lab-result-panel lab-stack"
+            aria-labelledby="discovery-results-title"
+          >
+            <h4 id="discovery-results-title">Discovery results</h4>
             <p>
               <strong>
                 {discovery.result.options.length} verified{' '}
@@ -566,7 +628,8 @@ export function LabJobs({ start, word, onInspect }: Props) {
               · {discovery.result.visited} words checked ·{' '}
               {metric.format(discovery.result.elapsedMs)} ms
             </p>
-            {discovery.result.message !== notice && (
+            {(notice?.kind !== 'discovery' ||
+              discovery.result.message !== notice.label) && (
               <p className="muted">{discovery.result.message}</p>
             )}
             <p className="muted">
@@ -593,20 +656,30 @@ export function LabJobs({ start, word, onInspect }: Props) {
                 ))}
               </ul>
             )}
-          </div>
+          </section>
         )}
-      </details>
-      <details className="lab-block">
-        <summary ref={benchmarkSummary}>Compare on a matched corpus</summary>
+      </section>
+      <section className="panel lab-stage" aria-labelledby="benchmark-title">
+        <header className="lab-stack">
+          <h3 id="benchmark-title" ref={benchmarkHeading} tabIndex={-1}>
+            Benchmark a macro
+          </h3>
+          <p className="muted">
+            Compare conventional solving with the inspected macro followed by
+            the same solver. Both routes use the same held-out scrambles.
+          </p>
+        </header>
         <form className="lab-stack" onSubmit={compare}>
-          <fieldset className="lab-stack" disabled={request !== null}>
-            <legend>Benchmark options</legend>
-            <p className="muted">
-              Each held-out scramble runs through the conventional solver and
-              through the inspected macro followed by the same solver. The
-              target measures performance within a move budget.
+          <fieldset
+            className="lab-stack"
+            aria-label="Benchmark options"
+            disabled={request !== null}
+          >
+            <p className="lab-context">
+              <strong>Macro prefix</strong> ·{' '}
+              {word ? <code>{word}</code> : 'Enter a valid word to benchmark.'}
             </p>
-            <div className="lab-fields">
+            <div className="lab-fields lab-field-row">
               <label>
                 Corpus seed
                 <input
@@ -644,36 +717,48 @@ export function LabJobs({ start, word, onInspect }: Props) {
                 />
               </label>
             </div>
-            {word && (
-              <p>
-                Macro prefix <code>{word}</code>
-              </p>
-            )}
           </fieldset>
-          <div className="button-row">
-            <button
-              ref={benchmarkSubmit}
-              className="primary"
-              type="submit"
-              disabled={!word}
-              aria-disabled={request !== null || undefined}
-            >
-              Run benchmark
-            </button>
-            {request?.kind === 'benchmark' && (
-              <button ref={cancelButton} type="button" onClick={cancel}>
-                Cancel benchmark
+          <div className="lab-job-actions">
+            <div className="button-row">
+              <button
+                ref={benchmarkSubmit}
+                className="primary"
+                type="submit"
+                disabled={!word}
+                aria-disabled={request !== null || undefined}
+              >
+                {request?.kind === 'benchmark'
+                  ? 'Benchmarking…'
+                  : 'Run benchmark'}
               </button>
-            )}
+              {request?.kind === 'benchmark' && (
+                <button ref={cancelButton} type="button" onClick={cancel}>
+                  Cancel benchmark
+                </button>
+              )}
+            </div>
+            <p className="lab-job-status" role="status">
+              {notice?.kind === 'benchmark' && notice.label}
+            </p>
           </div>
         </form>
         {benchmark && (
-          <BenchmarkResults
-            report={benchmark}
-            notice={request?.kind === 'benchmark' ? notice : benchmarkNotice}
-          />
+          <section
+            className="lab-result-panel lab-stack"
+            aria-labelledby="benchmark-results-title"
+          >
+            <h4 id="benchmark-results-title">Benchmark results</h4>
+            <BenchmarkResults
+              report={benchmark}
+              notice={
+                request?.kind === 'benchmark'
+                  ? (notice?.label ?? '')
+                  : benchmarkNotice
+              }
+            />
+          </section>
         )}
-      </details>
-    </div>
+      </section>
+    </>
   )
 }

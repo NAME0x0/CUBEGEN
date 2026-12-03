@@ -91,7 +91,7 @@ type Props = {
   reports: readonly TutorReport[]
   hint: number
   onQuestionNeeded: () => void
-  onAsk: () => void
+  onAsk: (needsHeldFace: boolean) => void
 }
 
 export function PlanningLab({
@@ -225,7 +225,7 @@ export function PlanningLab({
           outcome: stoppedPlanning('Proof cancelled. The result is unknown.'),
         })
       }
-      onAsk={onAsk}
+      onAsk={() => onAsk(config.frame === 'physical' && !input.heldFace)}
     />
   )
 }

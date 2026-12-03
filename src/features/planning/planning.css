@@ -2,14 +2,26 @@
   margin-top: 16px;
 }
 
+.planning-panel .panel-heading {
+  flex-wrap: wrap;
+  align-items: baseline;
+  padding: 16px clamp(16px, 2.4vw, 30px);
+  font-size: 13px;
+}
+
+.planning-panel h2 {
+  font-size: 20px;
+  scroll-margin-top: 90px;
+}
+
 .planning-body {
-  padding: 16px;
+  padding: clamp(16px, 2.4vw, 30px);
 }
 
 .planning-columns {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 20px;
+  grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr);
+  gap: clamp(20px, 2.4vw, 32px);
 }
 
 .planning-stack {
@@ -34,7 +46,7 @@
 }
 
 .planning-card {
-  background: #171a20;
+  background: color-mix(in srgb, var(--panel) 75%, #090e14);
 }
 
 .planning-panel legend {
@@ -46,6 +58,11 @@
 .planning-panel h4 {
   margin: 0;
   font-size: 15px;
+}
+
+.planning-panel h3 {
+  font-size: 17px;
+  scroll-margin-top: 90px;
 }
 
 .planning-panel label:not(.planning-check) {
@@ -60,7 +77,7 @@
   border: 1px solid var(--control-line);
   border-radius: 6px;
   padding: 6px 10px;
-  background: #15171c;
+  background: color-mix(in srgb, var(--panel) 65%, #090e14);
   color: inherit;
   font: inherit;
   font-weight: 400;
@@ -93,7 +110,18 @@
 
 .planning-results {
   border-inline-start: 1px solid var(--line);
-  padding-inline-start: 20px;
+  padding-inline-start: clamp(20px, 2.4vw, 32px);
+}
+
+.planning-limit {
+  font-size: 13px;
+}
+
+.planning-sequence {
+  min-inline-size: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
 }
 
 .planning-status {
@@ -102,8 +130,13 @@
 }
 
 .planning-status[data-state='complete'],
-.planning-status[data-state='already'] {
+.planning-status[data-state='already'],
+.planning-status[data-state='working'] {
   border-inline-start-color: var(--accent);
+}
+
+.planning-status[data-state='idle'] {
+  border: 1px dashed var(--control-line);
 }
 
 .planning-status[data-state='no-plan'] {
@@ -163,6 +196,10 @@
   font-weight: 650;
 }
 
+.planning-details > summary:hover {
+  color: var(--accent);
+}
+
 .planning-details[open] > summary {
   margin-bottom: 8px;
 }
@@ -210,7 +247,7 @@
   color: #f1cb7c;
 }
 
-@media (max-width: 760px) {
+@media (max-width: 840px) {
   .planning-columns {
     grid-template-columns: minmax(0, 1fr);
     gap: 16px;

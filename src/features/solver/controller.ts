@@ -1,4 +1,10 @@
-import { applyMove, serializeCube, validateFacelets } from '../../core/cube'
+import {
+  UNKNOWN,
+  applyMove,
+  serializeCube,
+  validateFacelets,
+  type DraftFacelet,
+} from '../../core/cube'
 import { invertAlgorithm, type Move } from '../../core/notation'
 import {
   currentSnapshot,
@@ -50,6 +56,11 @@ export type Lab = Readonly<{
 export type LabAction =
   | { type: 'sandbox'; action: SandboxAction }
   | { type: 'solve' | 'cancel-job' }
+  | {
+      type: 'solve-entered'
+      draft: readonly DraftFacelet[] | null
+      completed: readonly DraftFacelet[]
+    }
   | { type: 'solver-event'; token: number; event: ClientEvent }
   | { type: 'target'; cursor: number | null }
   | { type: 'advance-target'; target: number; cursor: number; instant: boolean }
@@ -162,6 +173,23 @@ function reduceLab(lab: Lab, action: LabAction): Lab {
   switch (action.type) {
     case 'sandbox':
       return sandbox(lab, action.action)
+    case 'solve-entered': {
+      if (
+        lab.session.draft !== action.draft ||
+        action.draft?.some(
+          (color, index) =>
+            color !== UNKNOWN && color !== action.completed[index],
+        )
+      )
+        return lab
+      const committed = sandbox(
+        { ...lab, session: { ...lab.session, draft: action.completed } },
+        { type: 'commit-draft' },
+      )
+      return committed.session.draft === null
+        ? reduceLab({ ...committed, plan: null }, { type: 'solve' })
+        : lab
+    }
     case 'solve': {
       if (locked || lab.job) return lab
       const { revision, cube } = currentSnapshot(lab.session)

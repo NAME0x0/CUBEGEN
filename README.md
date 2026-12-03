@@ -28,40 +28,43 @@ The combined check runs formatting, lint, tests, strict typechecking, and the pr
 
 ## Use the sandbox
 
-- Choose a turn or enter a space-separated sequence such as `F R2 U'`. **Apply inverse** plays its inverse from the current cube. The notation supports `U R F D L B`, prime, and `2`.
-- Drag to orbit and scroll or pinch to zoom. **Yaw cube** and **Pitch cube** change the inspection pose. The displayed up, front, and right labels identify the canonical faces in that pose. Turn controls and the 2D view always use canonical face labels.
-- Enter a seed from 0 through 4,294,967,295 and choose **Scramble** to replay a 25-move scramble from solved. History includes its seed and move sequence. **Cancel turns** rolls back the active turn and clears queued turns. **Undo** and **Redo** move through committed snapshots.
-- Select a sticker in either view and choose a color. With a 2D sticker focused, type `U R F D L B` or `?` to edit it directly. **Start with unknowns** keeps the six known centers. **Load facelet text** accepts 54 sticker symbols in URFDLB order, with optional whitespace.
-- **Apply draft** becomes available when all stickers describe a legal cube. The playable cube keeps its state until then. The white face and the whole aligned white layer have separate indicators. From solved, a single `U` leaves the face solved and breaks the aligned layer.
-- **Reset cube** records a solved cube in history. **Reset session** clears history, edits, controls, and the view. Reload starts a fresh session. The turn controls and 2D editor work while the 3D view loads and if it becomes unavailable.
+- Open **Practice** for the turn keypad, **Scramble**, **Solve this cube**, and **Enter my cube**. Open **Move sequence** to apply a word like `F R2 U'` or its inverse. The notation supports `U R F D L B`, prime, and `2`.
+- Switch between **3D** and **2D** on the live cube. Drag to orbit and scroll or pinch to zoom in 3D. Open **View controls** for **Yaw cube** and **Pitch cube**, which change the inspection pose. Turns and 2D stickers use canonical face labels.
+- Choose **Scramble** to apply 25 legal turns from solved. Set a reproducible seed from 0 through 4,294,967,295 in **Scramble settings**. **State history** records the seed and move sequence. **Cancel turns** rolls back the active turn and clears queued turns. **Undo** and **Redo** move through committed snapshots.
+- Select a sticker in either Practice view to edit the current cube. The white face and the whole aligned white layer have separate indicators. From solved, a single `U` leaves the face solved and breaks the aligned layer.
+- **Reset cube** records a solved cube in history. **Reset session** asks before clearing all session work. Reload starts a fresh session. The 2D Practice and Solve views remain available when WebGL is unavailable.
 
-## Solve and replay
+## Enter and solve a physical cube
 
-- Open **Solver & visual tutor** and choose **Find a solution** for the current playable cube. Apply or discard any sticker draft first. A first nontrivial search builds local tables in the worker. **Cancel search** stops it.
-- Watch a verified solution with **Play solution**, or use **Next step**, **Previous step**, and **Checkpoint**. Pausing allows the current animated turn to finish. **Cancel turns** rolls that turn back. Playback speed and hint detail are adjustable, and **Show notation** reveals the exact sequence.
+- Use **Enter my cube** from Practice or Solve. The six centers are fixed. For each face, follow the editor's instruction for which center faces you and which center goes above it. Choose a paint color and tap stickers, or focus a square and type `U R F D L B` or `?`. **Load facelet text** accepts 54 sticker symbols in URFDLB order with optional whitespace.
+- Leave any uncertain stickers blank. The editor checks your clues automatically. Dashed stickers show proven colors, and the suggested sticker helps narrow down more than one possible cube. When the clues conflict, recheck the indicated colors or face orientation. You can cancel the check and continue entering stickers.
+- Choose **Solve my cube** once the entry describes one legal cube. It uses the entered colors and any proven missing colors together. **Use in Practice** commits a complete entry without starting the solver. The previous Practice cube stays in history.
+- For a Practice cube, open **Solve** and choose **Find a solution**, or use **Solve this cube** in Practice. A first nontrivial search builds local tables in the worker. **Cancel search** stops it.
+- Finding a solution leaves the cube at its starting position. Use **Next step** and **Previous step** beside the live cube. The cube shows the current or last turn, and **Checkpoint** jumps within the verified solution. Choose **Play solution** to advance automatically. Pausing or leaving Solve lets the current turn finish. **Cancel turns** rolls it back.
+- Open **Lesson settings and solution details** for playback speed, hint detail, and **Show notation**.
 - To record a turn on a physical cube, open **Report a physical turn** and select the move you performed. A matching move advances the lesson. If the cube diverges, use a verified correction when available or replan from the current state. A newly entered legal sticker draft can supply the actual state for replanning.
 - The solver reports half-turn and quarter-turn counts, table initialization time, and search time. These describe the returned solution under a 22-move depth limit and a 15-second deadline.
 
 ## Analyze sticker clues
 
-- Open **Cube inference**. Enter only the sticker colors you know, or use **Copy current draft** to start from a sandbox draft. The **White face is solid** preset fixes nine white stickers. **White layer is solved** also fixes the four aligned side rows, for 21 stickers.
-- Use **Record a face with an uncertain orientation** to enter a front face as seen from outside. If you know the center above its top edge, enter it too. Unresolved pose counts appear separately. Select a pose for a conditional preview or answer a center question to narrow the possibilities.
+- Open **Analyze** and enter only the sticker colors you know, or use **Copy current draft**. The **White face is solid** preset fixes nine white stickers. **White layer is solved** also fixes the four aligned side rows, for 21 stickers.
+- Under **Frame held toward you**, use **Record a face with an uncertain orientation** to enter the front face as seen from outside. Enter the center above its top edge if you know it. Unresolved pose counts appear separately. Select a pose for a conditional preview or answer a center question to narrow the possibilities.
 - Choose **Analyze observations** to count legal completions. A checkable sticker question highlights its canonical location and shows the exact remaining count for each answer. The percentage and ranking use a uniform prior over compatible states in the selected pose. **Can't see this sticker** skips it while preserving the clues.
-- Small compatible sets can be previewed in full. Larger sets show up to 24 distinct seeded samples. Inferred colors and previews stay separate from the observations and the playable cube. A contradiction can include rechecked changes to consider. Cancelled or limited analysis shows an unknown count.
+- Small compatible sets can be previewed in full. Larger sets show up to 24 distinct seeded samples. When exactly one cube and orientation match the observations, **Solve this identified cube** uses that state. Other previews stay separate from the playable cube. A contradiction can include rechecked changes to consider. Cancelled or limited analysis shows an unknown count.
 
 ## Verify a plan
 
-- Enter clues in **Cube inference**, then open **Verified planning**. Choose a goal, with an optional white face, cross, or layer to protect. You can require protection before and after the sequence or at every turn boundary.
-- Enter an outer-turn word and choose **Verify sequence**, or use **Search for plans** to check up to 48 candidate words. Each certificate records the captured clues, pose-specific exact counts, and protection checks. Editing a clue or changing the simulator clears the result for rechecking.
+- Enter clues in **Analyze**, then use **Go to verified planning**. Choose a goal, with an optional white face, cross, or layer to protect. You can require protection before and after the sequence or at every turn boundary.
+- Open **Move frame and sequence** to verify a word you enter, or use **Search for plans** to check up to 48 candidates. Each certificate records the captured clues, pose-specific exact counts, and protection checks. Editing a clue or changing the simulator clears the result for rechecking.
 - Use the canonical frame for fixed center notation. For a physical-frame word, record the held-front observation and keep the same front and top. The planner checks each compatible pose. When no word is certified within the limits, follow **Next observation** to refine the clues.
 - **Session preferences** can reorder verified options by simplicity, move count, a grip heuristic, or known algorithms. With **Hint detail** set to **Auto**, recent committed tutor reports adjust guidance. **Reset session** clears observations, preferences, and reports.
 
 ## Explore strategies
 
-- In **Strategy lab**, select an available PLGM seed or generate a commutator or conjugate. The seed list retains the guide’s original words. The top-center selector supplies its unspecified roll. Green is the default inspection choice. Slice-dependent seeds are listed as unavailable.
+- In **Strategy**, enter a word to inspect, open **Choose a PLGM seed**, or open **Generate a macro** to build a commutator or conjugate. The seed list retains the guide’s original words. The top-center selector supplies its unspecified roll. Green is the default inspection choice. Slice-dependent seeds are listed as unavailable.
 - Use **Exact effect inspector** to inspect cycles, twists, flips, and fixed oriented slots. Capture the current simulator cube for a before-and-after preview. The preservation view distinguishes end-state checks from checks after each turn. Inverting and compressing words updates the inspector.
-- Open **Discover bounded macro effects** to select allowed faces, joint goals, protected pieces, and search limits. To find alternate words for the current exact effect, enable the alternate-word option. Reading a discovery result restores its captured start in the inspector.
-- Open **Compare on a matched corpus** to compare a verified conventional solve with the inspected macro followed by the same solver. Use **Export benchmark JSON** for the exact seed list, input states, algorithms, timings, budgets, and counts. The default target is 18 HTM. Both branches retain every scheduled case in the denominator.
+- Under **Discover alternatives**, use **Search options** to select allowed faces, joint goals, protected pieces, and limits. Enable the alternate-word option to find another word with the inspected effect. Inspecting a result restores its captured start.
+- Run the matched-corpus benchmark to compare a conventional solve with the inspected macro followed by the same solver. Use **Export benchmark JSON** for the exact seed list, input states, algorithms, timings, budgets, and counts. The default target is 18 HTM. Both branches retain every scheduled case in the denominator.
 
 ## Architecture
 

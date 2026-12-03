@@ -12,3 +12,7 @@ export const PALETTE = {
   DraftFacelet,
   { name: string; paint: string; ink: string }
 >
+
+export function stickerStyle(color: DraftFacelet) {
+  return { backgroundColor: PALETTE[color].paint, color: PALETTE[color].ink }
+}

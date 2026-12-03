@@ -365,6 +365,7 @@ export function PlanningPanel({
         <h2 id="planning-title" tabIndex={-1}>
           Verified planning
         </h2>
+        <p className="muted">Find moves that work in every compatible cube.</p>
       </div>
       <div className="planning-body planning-stack">
         <div className="planning-columns">
@@ -484,61 +485,6 @@ export function PlanningPanel({
                 </label>
               )}
             </fieldset>
-            <form
-              onSubmit={(event) => {
-                event.preventDefault()
-                if (!running) start(onVerify)
-              }}
-            >
-              <fieldset
-                className="planning-card planning-stack"
-                disabled={running}
-              >
-                <legend>Move sequence</legend>
-                <label>
-                  Move frame
-                  <select
-                    value={config.frame}
-                    aria-describedby={`${id}-frame-help`}
-                    onChange={(event) =>
-                      onConfig({
-                        ...config,
-                        frame: event.currentTarget
-                          .value as PlanningConfig['frame'],
-                      })
-                    }
-                  >
-                    <option value="canonical">Canonical · center colors</option>
-                    <option value="physical">Physical · cube as held</option>
-                  </select>
-                </label>
-                <p className="muted" id={`${id}-frame-help`}>
-                  {config.frame === 'canonical'
-                    ? 'Canonical notation puts the white center up (U) and the green center in front (F).'
-                    : 'Keep the same front and top as the held-face observation. The proof checks every compatible pose and shows its canonical remapping.'}
-                </p>
-                <label>
-                  Sequence to verify
-                  <input
-                    type="text"
-                    value={config.word}
-                    spellCheck={false}
-                    placeholder="R U R' U'"
-                    aria-describedby={`${id}-notation-help`}
-                    onChange={(event) =>
-                      onConfig({ ...config, word: event.currentTarget.value })
-                    }
-                  />
-                </label>
-                <p className="muted" id={`${id}-notation-help`}>
-                  Enter up to {PLANNING_WORD_LIMIT} space-separated U R F D L B
-                  turns with an optional prime or 2.
-                </p>
-                <div className="button-row">
-                  <button type="submit">Verify sequence</button>
-                </div>
-              </fieldset>
-            </form>
             <div className="button-row">
               <button
                 type="button"
@@ -554,11 +500,82 @@ export function PlanningPanel({
                 </button>
               )}
             </div>
-            <p className="muted">
+            <p className="muted planning-limit">
               Search checks up to {PLANNING_CANDIDATE_LIMIT} sequences in{' '}
               {PLANNING_DEADLINE_MS / 1000} seconds, subject to a computation
               limit.
             </p>
+            <details className="planning-card planning-details">
+              <summary>
+                Move frame and sequence
+                {config.frame === 'physical' && (
+                  <span className="muted"> · Physical frame</span>
+                )}
+              </summary>
+              <form
+                onSubmit={(event) => {
+                  event.preventDefault()
+                  if (!running) start(onVerify)
+                }}
+              >
+                <fieldset
+                  className="planning-stack planning-sequence"
+                  aria-label="Move sequence"
+                  disabled={running}
+                >
+                  <label>
+                    Move frame
+                    <select
+                      value={config.frame}
+                      aria-describedby={`${id}-frame-help`}
+                      onChange={(event) =>
+                        onConfig({
+                          ...config,
+                          frame: event.currentTarget
+                            .value as PlanningConfig['frame'],
+                        })
+                      }
+                    >
+                      <option value="canonical">
+                        Canonical · center colors
+                      </option>
+                      <option value="physical">Physical · cube as held</option>
+                    </select>
+                  </label>
+                  <p className="muted" id={`${id}-frame-help`}>
+                    {config.frame === 'canonical'
+                      ? 'Canonical notation puts the white center up (U) and the green center in front (F).'
+                      : 'Keep the same front and top as the held-face observation. The proof checks every compatible pose and shows its canonical remapping.'}
+                  </p>
+                  <label>
+                    Sequence to verify
+                    <input
+                      type="text"
+                      value={config.word}
+                      spellCheck={false}
+                      placeholder="R U R' U'"
+                      aria-describedby={`${id}-notation-help`}
+                      onChange={(event) =>
+                        onConfig({ ...config, word: event.currentTarget.value })
+                      }
+                    />
+                  </label>
+                  <p className="muted" id={`${id}-notation-help`}>
+                    Enter up to {PLANNING_WORD_LIMIT} space-separated U R F D L
+                    B turns with an optional prime or 2.
+                  </p>
+                  <div className="button-row">
+                    <button type="submit">Verify sequence</button>
+                  </div>
+                </fieldset>
+              </form>
+            </details>
+            <PreferencesForm
+              preferences={preferences}
+              reports={reports}
+              hint={hint}
+              onPreferences={onPreferences}
+            />
           </div>
           <div className="planning-stack planning-results">
             <h3 ref={results} tabIndex={-1}>
@@ -566,7 +583,9 @@ export function PlanningPanel({
             </h3>
             <div
               className="planning-card planning-stack planning-status"
-              data-state={running ? 'working' : visibleOutcome?.kind}
+              data-state={
+                running ? 'working' : (visibleOutcome?.kind ?? 'idle')
+              }
               role="status"
             >
               {running ? (
@@ -645,12 +664,6 @@ export function PlanningPanel({
             )}
           </div>
         </div>
-        <PreferencesForm
-          preferences={preferences}
-          reports={reports}
-          hint={hint}
-          onPreferences={onPreferences}
-        />
       </div>
     </section>
   )

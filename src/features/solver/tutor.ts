@@ -31,7 +31,7 @@ export function compareFacelets(
   )
 }
 
-const physicalTurn = {
+export const physicalTurn = {
   1: 'a quarter turn clockwise',
   2: 'a half turn in either direction',
   3: 'a quarter turn counterclockwise',

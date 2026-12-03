@@ -4,22 +4,20 @@ import { PlanningLab } from '../planning/PlanningLab'
 import type { TutorReport } from '../planning/types'
 import { ObservationPanel } from './ObservationPanel'
 import { startInferenceSession, updateInferenceSession } from './session'
-import {
-  INFERENCE_DEADLINE_MS,
-  type InferenceMessage,
-  type InferenceOutcome,
-} from './types'
+import { startInferenceWorker } from './worker'
 
 export function InferenceLab({
   draft,
   proofEpoch,
   reports,
   hint,
+  onSolveIdentified,
 }: {
   draft: readonly DraftFacelet[] | null
   proofEpoch: number
   reports: readonly TutorReport[]
   hint: number
+  onSolveIdentified: (facelets: readonly DraftFacelet[]) => void
 }) {
   const [session, dispatch] = useReducer(
     updateInferenceSession,
@@ -33,60 +31,9 @@ export function InferenceLab({
   )
   useEffect(() => {
     if (!request) return
-    let worker: Worker | undefined
-    let closed = false
-    const timer = window.setTimeout(
-      () =>
-        complete({
-          kind: 'deadline',
-          message: 'Time limit reached. The number of completions is unknown.',
-        }),
-      INFERENCE_DEADLINE_MS,
+    return startInferenceWorker(request, (message) =>
+      dispatch({ type: 'receive', message }),
     )
-    function release() {
-      closed = true
-      window.clearTimeout(timer)
-      worker?.terminate()
-    }
-    function complete(outcome: InferenceOutcome) {
-      if (closed || !request) return
-      release()
-      dispatch({
-        type: 'receive',
-        message: { id: request.id, type: 'outcome', outcome },
-      })
-    }
-    try {
-      worker = new Worker(
-        new URL('../../workers/inference.worker.ts', import.meta.url),
-        { type: 'module' },
-      )
-      worker.onmessage = ({ data }: MessageEvent<InferenceMessage>) => {
-        if (closed || data?.id !== request.id) return
-        if (data.type === 'outcome') complete(data.outcome)
-        else if (data.type === 'progress')
-          dispatch({ type: 'receive', message: data })
-      }
-      worker.onerror = () =>
-        complete({
-          kind: 'error',
-          message: 'The inference worker could not complete the analysis.',
-        })
-      worker.onmessageerror = () =>
-        complete({
-          kind: 'error',
-          message: 'Could not read the inference result.',
-        })
-      worker.postMessage(request)
-    } catch {
-      queueMicrotask(() =>
-        complete({
-          kind: 'error',
-          message: 'Could not start the inference worker.',
-        }),
-      )
-    }
-    return release
   }, [request])
 
   return (
@@ -106,6 +53,8 @@ export function InferenceLab({
         }
         onAnalyze={() => dispatch({ type: 'analyze' })}
         onCancel={() => dispatch({ type: 'cancel' })}
+        onPlan={() => document.getElementById('planning-title')?.focus()}
+        onSolveIdentified={onSolveIdentified}
       />
       <PlanningLab
         revision={`${session.revision}.${proofEpoch}`}
@@ -115,9 +64,17 @@ export function InferenceLab({
         reports={reports}
         hint={hint}
         onQuestionNeeded={ensureAnalysis}
-        onAsk={() => {
-          ensureAnalysis()
-          document.getElementById('inference-title')?.focus()
+        onAsk={(needsHeldFace) => {
+          if (needsHeldFace) {
+            const details = document.querySelector<HTMLDetailsElement>(
+              '#inference-held-face',
+            )
+            if (details) details.open = true
+            details?.querySelector('input')?.focus()
+          } else {
+            ensureAnalysis()
+            document.getElementById('inference-results')?.focus()
+          }
         }}
       />
     </>

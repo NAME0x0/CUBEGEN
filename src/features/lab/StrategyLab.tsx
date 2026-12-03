@@ -111,10 +111,10 @@ function SeedList({ onSelect }: { onSelect: (id: string) => void }) {
           {seed.enabled ? (
             <button
               type="button"
-              aria-label={`Inspect ${seed.name} · ${seed.originalWord}`}
+              aria-label={`Inspect seed ${seed.name} · ${seed.originalWord}`}
               onClick={() => onSelect(seed.id)}
             >
-              Inspect {seed.name}
+              Inspect seed
             </button>
           ) : (
             <span className="muted">Slices disabled</span>
@@ -141,7 +141,7 @@ function SeedDetails({
   }
   const { seed, word, inspection } = resolved
   return (
-    <div className="lab-block lab-stack">
+    <div className="lab-seed-detail lab-stack">
       <h4>{seed.name}</h4>
       <p>
         Canonical word <code>{formatAlgorithm(word)}</code>
@@ -315,6 +315,7 @@ function EffectDetails({
 export function StrategyLab({ playable }: { playable: string }) {
   const wordErrorId = useId()
   const inspectorHeading = useRef<HTMLHeadingElement>(null)
+  const wordInput = useRef<HTMLInputElement>(null)
   const [top, setTop] = useState<Face>(DEFAULT_PLGM_TOP)
   const [selectedSeed, setSelectedSeed] = useState<string | null>(null)
   const [a, setA] = useState('R')
@@ -338,6 +339,11 @@ export function StrategyLab({ playable }: { playable: string }) {
     setSource(origin)
   }
 
+  function loadWord(moves: readonly Move[], origin: string) {
+    selectWord(moves, origin)
+    wordInput.current?.focus()
+  }
+
   function generate(kind: 'commutator' | 'conjugate') {
     const left = wordOrError(a, 16)
     const right = wordOrError(b, 16)
@@ -348,7 +354,7 @@ export function StrategyLab({ playable }: { playable: string }) {
       return
     }
     setGeneratorError('')
-    selectWord(
+    loadWord(
       kind === 'commutator'
         ? commutator(left.moves, right.moves)
         : conjugate(left.moves, right.moves),
@@ -374,167 +380,180 @@ export function StrategyLab({ playable }: { playable: string }) {
   }
 
   return (
-    <section className="panel lab-panel" aria-labelledby="lab-title">
-      <div className="panel-heading">
+    <section className="lab-panel" aria-labelledby="lab-title">
+      <header className="lab-heading">
         <h2 id="lab-title">Strategy lab</h2>
-      </div>
-      <div className="lab-body lab-stack">
-        <div className="lab-pair">
-          <section className="lab-block lab-stack" aria-labelledby="plgm-title">
-            <h3 id="plgm-title">PLGM seed inspection</h3>
-            <p className="muted">
-              The guide places yellow in front and white at the back. Choose a
-              top center to define the roll for inspection.
-            </p>
+      </header>
+      <section className="panel lab-stage" aria-labelledby="word-title">
+        <h3 id="word-title">Inspect a word</h3>
+        <div className="lab-inspection-grid">
+          <div className="lab-stack">
             <label>
-              Original top center
-              <select
-                value={top}
-                onChange={(event) => setTop(event.currentTarget.value as Face)}
-              >
-                {PLGM_TOPS.map((color) => (
-                  <option key={color} value={color}>
-                    {PALETTE[color].name}
-                  </option>
-                ))}
-              </select>
+              Word to inspect
+              <input
+                ref={wordInput}
+                value={word}
+                spellCheck={false}
+                maxLength={512}
+                aria-invalid={Boolean(parsed.error)}
+                aria-describedby={parsed.error ? wordErrorId : undefined}
+                onChange={(event) => {
+                  setWord(event.currentTarget.value)
+                  setSource('')
+                }}
+              />
             </label>
-            <SeedList onSelect={setSelectedSeed} />
-            {resolved && (
-              <SeedDetails resolved={resolved} onLoad={selectWord} />
-            )}
-          </section>
-          <section
-            className="lab-block lab-stack"
-            aria-labelledby="generator-title"
-          >
-            <h3 id="generator-title">Macro generator</h3>
-            <div className="lab-fields">
-              <label>
-                Sequence A
-                <input
-                  value={a}
-                  maxLength={160}
-                  spellCheck={false}
-                  onChange={(event) => setA(event.currentTarget.value)}
-                />
-              </label>
-              <label>
-                Sequence B
-                <input
-                  value={b}
-                  maxLength={160}
-                  spellCheck={false}
-                  onChange={(event) => setB(event.currentTarget.value)}
-                />
-              </label>
-            </div>
-            <div className="button-row">
-              <button type="button" onClick={() => generate('commutator')}>
-                Generate commutator
-              </button>
-              <button type="button" onClick={() => generate('conjugate')}>
-                Generate conjugate
-              </button>
-            </div>
-            {generatorError && (
-              <p className="error" role="alert">
-                {generatorError}
+            {parsed.error && (
+              <p className="error" id={wordErrorId} role="alert">
+                {parsed.error}
               </p>
             )}
-            <p className="muted">
-              A commutator expands to A B A⁻¹ B⁻¹. A conjugate expands to A B
-              A⁻¹.
+            <div className="button-row">
+              <button
+                type="button"
+                disabled={!parsed.moves?.length}
+                onClick={() =>
+                  parsed.moves &&
+                  selectWord(invertAlgorithm(parsed.moves), 'Inverse word')
+                }
+              >
+                Invert word
+              </button>
+              <button
+                type="button"
+                disabled={!parsed.moves?.length}
+                onClick={compress}
+              >
+                Compress adjacent turns
+              </button>
+            </div>
+            <p className="lab-status" role="status">
+              {source}
             </p>
+            <div className="lab-context lab-stack">
+              <p role="status">
+                <strong>Starting cube</strong>
+                {' · '}
+                {start === SOLVED_FACELETS ? 'Solved cube' : 'Sandbox snapshot'}
+              </p>
+              <div className="button-row">
+                <button type="button" onClick={() => setStart(playable)}>
+                  Capture sandbox start
+                </button>
+                <button
+                  type="button"
+                  disabled={start === SOLVED_FACELETS}
+                  onClick={() => setStart(SOLVED_FACELETS)}
+                >
+                  Use solved start
+                </button>
+              </div>
+            </div>
+            <details className="lab-block">
+              <summary>Choose a PLGM seed</summary>
+              <div className="lab-stack">
+                <p className="muted">
+                  The guide places yellow in front and white at the back. Choose
+                  a top center to define the roll for inspection.
+                </p>
+                <label>
+                  Original top center
+                  <select
+                    value={top}
+                    onChange={(event) =>
+                      setTop(event.currentTarget.value as Face)
+                    }
+                  >
+                    {PLGM_TOPS.map((color) => (
+                      <option key={color} value={color}>
+                        {PALETTE[color].name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <SeedList onSelect={setSelectedSeed} />
+                {resolved && (
+                  <SeedDetails resolved={resolved} onLoad={loadWord} />
+                )}
+              </div>
+            </details>
+            <details className="lab-block">
+              <summary>Generate a macro</summary>
+              <div className="lab-stack">
+                <div className="lab-fields">
+                  <label>
+                    Sequence A
+                    <input
+                      value={a}
+                      maxLength={160}
+                      spellCheck={false}
+                      onChange={(event) => setA(event.currentTarget.value)}
+                    />
+                  </label>
+                  <label>
+                    Sequence B
+                    <input
+                      value={b}
+                      maxLength={160}
+                      spellCheck={false}
+                      onChange={(event) => setB(event.currentTarget.value)}
+                    />
+                  </label>
+                </div>
+                <div className="button-row">
+                  <button type="button" onClick={() => generate('commutator')}>
+                    Generate commutator
+                  </button>
+                  <button type="button" onClick={() => generate('conjugate')}>
+                    Generate conjugate
+                  </button>
+                </div>
+                {generatorError && (
+                  <p className="error" role="alert">
+                    {generatorError}
+                  </p>
+                )}
+                <p className="muted">
+                  A commutator expands to A B A⁻¹ B⁻¹. A conjugate expands to A
+                  B A⁻¹.
+                </p>
+              </div>
+            </details>
+            <details className="lab-block">
+              <summary>Why adjacent-face compression works</summary>
+              <p className="muted">
+                Each outer quarter turn has order four. Adjacent turns of one
+                face combine by adding their exponents modulo four, which
+                preserves the exact transformation for every legal starting
+                cube.
+              </p>
+            </details>
+          </div>
+          <section
+            className="lab-inspection lab-stack"
+            aria-labelledby="effect-title"
+          >
+            <h4 id="effect-title" ref={inspectorHeading} tabIndex={-1}>
+              Exact effect inspector
+            </h4>
+            {inspection ? (
+              <EffectDetails inspection={inspection} start={start} />
+            ) : (
+              <p className="muted">Enter a valid word to check its effect.</p>
+            )}
           </section>
         </div>
-        <section className="lab-block lab-stack" aria-labelledby="effect-title">
-          <h3 id="effect-title" ref={inspectorHeading} tabIndex={-1}>
-            Exact effect inspector
-          </h3>
-          <label>
-            Word to inspect
-            <input
-              value={word}
-              spellCheck={false}
-              maxLength={512}
-              aria-invalid={Boolean(parsed.error)}
-              aria-describedby={parsed.error ? wordErrorId : undefined}
-              onChange={(event) => {
-                setWord(event.currentTarget.value)
-                setSource('')
-              }}
-            />
-          </label>
-          <div className="button-row">
-            <button
-              type="button"
-              disabled={!parsed.moves?.length}
-              onClick={() =>
-                parsed.moves &&
-                selectWord(invertAlgorithm(parsed.moves), 'Inverse word')
-              }
-            >
-              Invert inspected word
-            </button>
-            <button
-              type="button"
-              disabled={!parsed.moves?.length}
-              onClick={compress}
-            >
-              Compress adjacent turns
-            </button>
-            <button type="button" onClick={() => setStart(playable)}>
-              Capture sandbox start
-            </button>
-            <button
-              type="button"
-              disabled={start === SOLVED_FACELETS}
-              onClick={() => setStart(SOLVED_FACELETS)}
-            >
-              Use solved start
-            </button>
-          </div>
-          <p className="muted">
-            Start ·{' '}
-            {start === SOLVED_FACELETS
-              ? 'Solved cube'
-              : 'Captured sandbox snapshot'}
-          </p>
-          <p className="lab-status" role="status">
-            {source}
-          </p>
-          {parsed.error && (
-            <p className="error" id={wordErrorId} role="alert">
-              {parsed.error}
-            </p>
-          )}
-          {inspection && (
-            <EffectDetails inspection={inspection} start={start} />
-          )}
-          <details>
-            <summary>
-              Why adjacent-face compression preserves the effect
-            </summary>
-            <p className="muted">
-              Proven family · Each outer quarter turn has order four. Adjacent
-              turns of one face combine by adding their exponents modulo four,
-              which preserves the exact transformation for every legal starting
-              cube.
-            </p>
-          </details>
-        </section>
-        <LabJobs
-          start={start}
-          word={parsed.moves?.length ? formatAlgorithm(parsed.moves) : null}
-          onInspect={(candidate, captured) => {
-            inspectorHeading.current?.focus()
-            setWord(candidate)
-            setStart(captured)
-            setSource('Generated candidate · discovered exact effect')
-          }}
-        />
-      </div>
+      </section>
+      <LabJobs
+        start={start}
+        word={parsed.moves?.length ? formatAlgorithm(parsed.moves) : null}
+        onInspect={(candidate, captured) => {
+          setWord(candidate)
+          setStart(captured)
+          setSource('Generated candidate · discovered exact effect')
+          inspectorHeading.current?.focus()
+        }}
+      />
     </section>
   )
 }

@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState, type Dispatch } from 'react'
+import { useCallback, useEffect, useRef, useState, type Dispatch } from 'react'
 import { faceletLabel } from '../../core/geometry'
 import { serializeCube, type DraftFacelet } from '../../core/cube'
 import { FACES, formatAlgorithm, parseAlgorithm } from '../../core/notation'
@@ -13,8 +13,9 @@ import {
   type LabAction,
   type PlaybackSpeed,
 } from './controller'
-import { buildLesson, compareFacelets } from './tutor'
+import { buildLesson, compareFacelets, physicalTurn } from './tutor'
 import { MAX_SOLVE_DEPTH, SOLVER_NAME } from './verified'
+import './tutor.css'
 
 type Props = {
   lab: Lab
@@ -27,6 +28,7 @@ type Props = {
   setNotation: (visible: boolean) => void
   speed: PlaybackSpeed
   setSpeed: (speed: PlaybackSpeed) => void
+  onEnterCube: () => void
 }
 
 const words = FACES.flatMap((face) => [face, face + "'", face + '2'])
@@ -43,18 +45,27 @@ export function SolutionTutor({
   setNotation,
   speed,
   setSpeed,
+  onEnterCube,
 }: Props) {
   const [reported, setReported] = useState('U')
+  const title = useRef<HTMLHeadingElement>(null)
   const solveButton = useRef<HTMLButtonElement>(null)
   const cancelButton = useRef<HTMLButtonElement>(null)
+  const nextButton = useRef<HTMLButtonElement>(null)
   const trackCancel = useCallback((button: HTMLButtonElement | null) => {
     if (!button && document.activeElement === cancelButton.current)
       solveButton.current?.focus()
     cancelButton.current = button
   }, [])
   const { plan, target } = lab
+  const result = plan?.result
+  useEffect(() => {
+    if (result && document.activeElement === solveButton.current)
+      (result.htm > 0 ? nextButton.current : title.current)?.focus()
+  }, [result])
   const { cube, command } = currentSnapshot(lab.session)
-  const locked = lab.session.draft !== null || lab.session.queue.length > 0
+  const hasDraft = lab.session.draft !== null
+  const locked = hasDraft || lab.session.queue.length > 0
   const solveBlocked = locked || lab.job !== null
   const matches = inSync(lab)
   const step = guidedStep(lab)
@@ -76,7 +87,7 @@ export function SolutionTutor({
         ? 'Restore the checkpoint or find a solution from the current cube.'
         : plan && plan.cursor === plan.steps.length
           ? 'Goal reached · All six faces match their centers.'
-          : 'Goal · Match all six faces to their centers.'
+          : 'Match all six faces to their centers.'
   const announcement =
     plan && matches && !lab.session.draft && !lab.job
       ? [
@@ -94,27 +105,119 @@ export function SolutionTutor({
 
   return (
     <section className="panel tutor-panel" aria-labelledby="tutor-title">
-      <div className="panel-heading">
-        <h2 id="tutor-title" tabIndex={-1}>
+      <div className="panel-heading tutor-heading">
+        <h2 id="tutor-title" tabIndex={-1} ref={title}>
           Solver &amp; visual tutor
         </h2>
-        <span className="pill">
-          {plan ? `${plan.cursor} / ${plan.steps.length}` : 'Two-phase'}
-        </span>
       </div>
       <div className="tutor-body">
-        <div className="button-row">
+        {plan && !hasDraft && (
+          <div className="tutor-lesson">
+            <div className="tutor-progress">
+              <span>
+                Checkpoint <strong>{plan.cursor}</strong> of {plan.steps.length}
+              </span>
+              <progress
+                aria-label="Solution progress"
+                value={plan.steps.length ? plan.cursor : 1}
+                max={plan.steps.length || 1}
+              />
+            </div>
+            <div className="tutor-step">
+              {step && hint >= 1 ? (
+                <div className="turn-guidance">
+                  {hint >= 2 && (
+                    <span
+                      aria-hidden="true"
+                      className="turn-arrow"
+                      data-half-turn={step.move.amount === 2}
+                      style={{
+                        background: PALETTE[step.move.face].paint,
+                        color: PALETTE[step.move.face].ink,
+                      }}
+                    >
+                      {arrows[step.move.amount]}
+                    </span>
+                  )}
+                  <div>
+                    <p className="tutor-step-title">
+                      {PALETTE[step.move.face].name} center
+                      {hint >= 2 && notation && (
+                        <code>{formatAlgorithm([step.move])}</code>
+                      )}
+                    </p>
+                    {hint >= 2 && (
+                      <p>
+                        Face that center and turn{' '}
+                        {physicalTurn[step.move.amount]}.
+                      </p>
+                    )}
+                  </div>
+                </div>
+              ) : (
+                <p className="tutor-step-title">{goal}</p>
+              )}
+            </div>
+            <div className="button-row tutor-actions">
+              <button
+                type="button"
+                aria-disabled={previousBlocked}
+                onClick={() => {
+                  if (!previousBlocked)
+                    act({ type: 'step', direction: -1, instant })
+                }}
+              >
+                Previous step
+              </button>
+              <button
+                type="button"
+                className={matches ? 'primary' : undefined}
+                ref={nextButton}
+                aria-disabled={nextBlocked}
+                onClick={() => {
+                  if (!nextBlocked) act({ type: 'step', direction: 1, instant })
+                }}
+              >
+                Next step
+              </button>
+              <button
+                type="button"
+                className="tutor-playback"
+                aria-disabled={target === null && (stepBlocked || !step)}
+                onClick={() => {
+                  if (target !== null) act({ type: 'target', cursor: null })
+                  else if (!stepBlocked && step)
+                    act({ type: 'target', cursor: plan.steps.length })
+                }}
+              >
+                {target !== null ? 'Pause playback' : 'Play solution'}
+              </button>
+            </div>
+          </div>
+        )}
+        <div className="button-row tutor-search">
           <button
             type="button"
-            className="primary"
-            ref={solveButton}
-            onClick={() => {
-              if (!solveBlocked) act({ type: 'solve' })
-            }}
-            aria-disabled={solveBlocked}
+            className={hasDraft ? 'primary' : undefined}
+            onClick={onEnterCube}
           >
-            {plan && !matches ? 'Replan from current cube' : 'Find a solution'}
+            {hasDraft ? 'Continue cube entry' : 'Enter my cube'}
           </button>
+          {!hasDraft && (
+            <button
+              type="button"
+              className={!plan || !matches ? 'primary' : undefined}
+              ref={solveButton}
+              onClick={() => {
+                if (!solveBlocked) act({ type: 'solve' })
+              }}
+              aria-disabled={solveBlocked}
+            >
+              {plan && !matches
+                ? 'Replan from current cube'
+                : 'Find a solution'}
+            </button>
+          )}
           {lab.job && (
             <button
               type="button"
@@ -125,10 +228,21 @@ export function SolutionTutor({
             </button>
           )}
         </div>
-        {lab.session.draft && (
+        {hasDraft ? (
           <p className="muted">
-            Apply or discard the sticker draft before solving.
+            Continue entering your physical cube. Once its state is confirmed,
+            choose <strong>Solve my cube</strong>.
           </p>
+        ) : (
+          (!plan || command.kind === 'draft') && (
+            <p className="muted">
+              {command.kind === 'draft'
+                ? plan?.steps.length && matches
+                  ? 'Make the shown turn on your physical cube, then select Next step.'
+                  : 'The solver is using the cube you entered.'
+                : 'Find a solution uses the practice cube shown here.'}
+            </p>
+          )
         )}
         <p className="solver-status" role="status">
           {lab.notice}
@@ -136,11 +250,7 @@ export function SolutionTutor({
         <p className="sr-only" role="status">
           {announcement}
         </p>
-        <p className="muted">
-          {SOLVER_NAME} · fixed centers · {MAX_SOLVE_DEPTH}-move depth limit ·
-          15 s deadline
-        </p>
-        {plan && !matches && (
+        {plan && !matches && !hasDraft && (
           <div className="tutor-recovery" role="status">
             <strong>Cube differs from checkpoint {plan.cursor}</strong>
             <p>
@@ -183,149 +293,6 @@ export function SolutionTutor({
         )}
         {plan && (
           <>
-            <div className="tutor-settings">
-              <label>
-                Hint detail
-                <select
-                  aria-label="Hint detail"
-                  value={hintOverride ?? 'auto'}
-                  onChange={(event) =>
-                    setHint(
-                      event.currentTarget.value === 'auto'
-                        ? null
-                        : Number(event.currentTarget.value),
-                    )
-                  }
-                >
-                  <option value="auto">Auto from recent reports</option>
-                  <option value="0">Goal</option>
-                  <option value="1">Highlight layer</option>
-                  <option value="2">Visual turn</option>
-                  <option value="3">Exact sticker changes</option>
-                </select>
-              </label>
-              <label>
-                Playback speed
-                <select
-                  aria-label="Playback speed"
-                  value={speed}
-                  disabled={locked}
-                  onChange={(event) =>
-                    setSpeed(event.currentTarget.value as PlaybackSpeed)
-                  }
-                >
-                  <option value="slow">Slow</option>
-                  <option value="normal">Normal</option>
-                  <option value="fast">Fast</option>
-                </select>
-              </label>
-              <label className="check-label">
-                <input
-                  type="checkbox"
-                  checked={notation}
-                  onChange={(event) => setNotation(event.currentTarget.checked)}
-                />
-                Show notation
-              </label>
-            </div>
-            <p className="muted">
-              {plan.result.htm} HTM · {plan.result.qtm} QTM · Tables{' '}
-              {plan.initMs.toFixed(0)} ms · Solve {plan.solveMs.toFixed(0)} ms
-            </p>
-            {notation &&
-              matches &&
-              !lab.session.draft &&
-              !lab.job &&
-              plan.result.algorithm && (
-                <output className="solver-word" aria-label="Verified solution">
-                  {plan.result.algorithm}
-                </output>
-              )}
-            <div className="tutor-step">
-              <p className="muted">{goal}</p>
-              {matches && step && hint >= 1 && (
-                <p>Target layer · {PALETTE[step.move.face].name} center</p>
-              )}
-              {matches && step && hint >= 2 && (
-                <div className="turn-guidance">
-                  <span
-                    aria-hidden="true"
-                    className="turn-arrow"
-                    data-half-turn={step.move.amount === 2}
-                    style={{
-                      background: PALETTE[step.move.face].paint,
-                      color: PALETTE[step.move.face].ink,
-                    }}
-                  >
-                    {arrows[step.move.amount]}
-                  </span>
-                  <p>
-                    {step.direction}
-                    {notation && (
-                      <strong> {formatAlgorithm([step.move])}</strong>
-                    )}
-                  </p>
-                </div>
-              )}
-              {matches && step && hint >= 3 && (
-                <>
-                  <p className="muted">
-                    {step.changed.length} sticker colors change in this turn.{' '}
-                    {step.beforeWhite.layer && !step.afterWhite.layer
-                      ? 'This turn breaks the aligned white layer.'
-                      : step.afterWhite.layer
-                        ? 'The aligned white layer is solved after this turn.'
-                        : 'The aligned white layer is unsolved after this turn.'}
-                  </p>
-                  {step.changed.length > 0 && (
-                    <details>
-                      <summary>Before and after stickers</summary>
-                      <ul className="sticker-differences">
-                        {step.changed.map((index) => (
-                          <li key={index}>
-                            <strong>{faceletLabel(index)}</strong>{' '}
-                            {PALETTE[step.before[index] as DraftFacelet].name} →{' '}
-                            {PALETTE[step.after[index] as DraftFacelet].name}
-                          </li>
-                        ))}
-                      </ul>
-                    </details>
-                  )}
-                </>
-              )}
-            </div>
-            <div className="button-row">
-              <button
-                type="button"
-                aria-disabled={target === null && (stepBlocked || !step)}
-                onClick={() => {
-                  if (target !== null) act({ type: 'target', cursor: null })
-                  else if (!stepBlocked && step)
-                    act({ type: 'target', cursor: plan.steps.length })
-                }}
-              >
-                {target !== null ? 'Pause playback' : 'Play solution'}
-              </button>
-              <button
-                type="button"
-                aria-disabled={previousBlocked}
-                onClick={() => {
-                  if (!previousBlocked)
-                    act({ type: 'step', direction: -1, instant })
-                }}
-              >
-                Previous step
-              </button>
-              <button
-                type="button"
-                aria-disabled={nextBlocked}
-                onClick={() => {
-                  if (!nextBlocked) act({ type: 'step', direction: 1, instant })
-                }}
-              >
-                Next step
-              </button>
-            </div>
             <label className="checkpoint-control">
               Checkpoint
               <select
@@ -351,40 +318,143 @@ export function SolutionTutor({
                 ))}
               </select>
             </label>
-            <details>
+            {step && hint >= 3 && (
+              <div className="tutor-stickers">
+                <p className="muted">
+                  {step.changed.length} sticker colors change in this turn.{' '}
+                  {step.beforeWhite.layer && !step.afterWhite.layer
+                    ? 'This turn breaks the aligned white layer.'
+                    : step.afterWhite.layer
+                      ? 'The aligned white layer is solved after this turn.'
+                      : 'The aligned white layer is unsolved after this turn.'}
+                </p>
+                {step.changed.length > 0 && (
+                  <details>
+                    <summary>Before and after stickers</summary>
+                    <ul className="sticker-differences">
+                      {step.changed.map((index) => (
+                        <li key={index}>
+                          <strong>{faceletLabel(index)}</strong>{' '}
+                          {PALETTE[step.before[index] as DraftFacelet].name} →{' '}
+                          {PALETTE[step.after[index] as DraftFacelet].name}
+                        </li>
+                      ))}
+                    </ul>
+                  </details>
+                )}
+              </div>
+            )}
+            <details className="tutor-disclosure">
               <summary>Report a physical turn</summary>
-              <p className="muted">
-                Record the turn you performed on your cube. The report updates
-                the sandbox and checks it against the current checkpoint.
-              </p>
-              <div className="button-row">
-                <select
-                  aria-label="Reported turn"
-                  value={reported}
-                  onChange={(event) => setReported(event.currentTarget.value)}
-                >
-                  {words.map((move) => (
-                    <option key={move}>{move}</option>
-                  ))}
-                </select>
-                <button
-                  type="button"
-                  aria-disabled={solveBlocked}
-                  onClick={() => {
-                    if (!solveBlocked)
-                      act({
-                        type: 'report',
-                        move: parseAlgorithm(reported)[0]!,
-                        instant,
-                      })
-                  }}
-                >
-                  Record reported turn
-                </button>
+              <div className="tutor-disclosure-body">
+                <p className="muted">
+                  Record the turn you performed on your cube. The report updates
+                  the sandbox and checks it against the current checkpoint.
+                </p>
+                <div className="button-row">
+                  <select
+                    aria-label="Reported turn"
+                    value={reported}
+                    onChange={(event) => setReported(event.currentTarget.value)}
+                  >
+                    {words.map((move) => (
+                      <option key={move}>{move}</option>
+                    ))}
+                  </select>
+                  <button
+                    type="button"
+                    aria-disabled={solveBlocked}
+                    onClick={() => {
+                      if (!solveBlocked)
+                        act({
+                          type: 'report',
+                          move: parseAlgorithm(reported)[0]!,
+                          instant,
+                        })
+                    }}
+                  >
+                    Record reported turn
+                  </button>
+                </div>
               </div>
             </details>
           </>
         )}
+        <details className="tutor-disclosure">
+          <summary>
+            {plan ? 'Lesson settings and solution details' : 'Solver details'}
+          </summary>
+          <div className="tutor-disclosure-body">
+            {plan && (
+              <div className="tutor-settings">
+                <label>
+                  Hint detail
+                  <select
+                    aria-label="Hint detail"
+                    value={hintOverride ?? 'auto'}
+                    onChange={(event) =>
+                      setHint(
+                        event.currentTarget.value === 'auto'
+                          ? null
+                          : Number(event.currentTarget.value),
+                      )
+                    }
+                  >
+                    <option value="auto">Auto from recent reports</option>
+                    <option value="0">Goal</option>
+                    <option value="1">Highlight layer</option>
+                    <option value="2">Visual turn</option>
+                    <option value="3">Exact sticker changes</option>
+                  </select>
+                </label>
+                <label>
+                  Playback speed
+                  <select
+                    aria-label="Playback speed"
+                    value={speed}
+                    disabled={locked}
+                    onChange={(event) =>
+                      setSpeed(event.currentTarget.value as PlaybackSpeed)
+                    }
+                  >
+                    <option value="slow">Slow</option>
+                    <option value="normal">Normal</option>
+                    <option value="fast">Fast</option>
+                  </select>
+                </label>
+                <label className="check-label">
+                  <input
+                    type="checkbox"
+                    checked={notation}
+                    onChange={(event) =>
+                      setNotation(event.currentTarget.checked)
+                    }
+                  />
+                  Show notation
+                </label>
+              </div>
+            )}
+            <p className="muted">
+              {SOLVER_NAME} · fixed centers · {MAX_SOLVE_DEPTH}-move depth limit
+              · 15 s deadline
+            </p>
+            {plan && (
+              <p className="muted">
+                {plan.result.htm} HTM · {plan.result.qtm} QTM · Tables{' '}
+                {plan.initMs.toFixed(0)} ms · Solve {plan.solveMs.toFixed(0)} ms
+              </p>
+            )}
+            {notation &&
+              matches &&
+              !lab.session.draft &&
+              !lab.job &&
+              plan?.result.algorithm && (
+                <output className="solver-word" aria-label="Verified solution">
+                  {plan.result.algorithm}
+                </output>
+              )}
+          </div>
+        </details>
       </div>
     </section>
   )

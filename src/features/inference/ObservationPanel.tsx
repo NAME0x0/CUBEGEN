@@ -34,6 +34,8 @@ type ObservationPanelProps = {
   onSettings: (settings: InferenceSettings, analyze?: boolean) => void
   onAnalyze: () => void
   onCancel: () => void
+  onPlan: () => void
+  onSolveIdentified: (facelets: readonly DraftFacelet[]) => void
 }
 
 const colors = [...FACES, UNKNOWN] as const
@@ -195,6 +197,8 @@ export function ObservationPanel({
   onSettings,
   onAnalyze,
   onCancel,
+  onPlan,
+  onSolveIdentified,
 }: ObservationPanelProps) {
   const id = useId()
   const resultsHeading = useRef<HTMLHeadingElement>(null)
@@ -202,6 +206,17 @@ export function ObservationPanel({
   const [selectedHeld, setSelectedHeld] = useState<number | null>(null)
   const complete = !running && outcome?.kind === 'complete' ? outcome : null
   const focus = complete?.focus ?? null
+  const identified =
+    focus?.count === 1n &&
+    focus.candidateKind === 'enumeration' &&
+    complete?.hypotheses.filter(({ count }) => count > 0n).length === 1
+      ? (Array.from(focus.candidates[0] ?? '') as DraftFacelet[])
+      : null
+  const conflictsWithDraft =
+    identified &&
+    draft?.some(
+      (color, index) => color !== UNKNOWN && color !== identified[index],
+    )
   const question = focus?.question
   const poseQuestion = complete?.poseQuestion
   const held = input.heldFace
@@ -243,35 +258,13 @@ export function ObservationPanel({
       className="panel inference-panel"
       aria-labelledby="inference-title"
     >
-      <div className="panel-heading">
-        <h2 id="inference-title" tabIndex={-1}>
-          Cube inference
-        </h2>
-      </div>
       <div className="inference-body">
-        <div className="inference-stack">
-          <div className="button-row">
-            <button
-              type="button"
-              disabled={!draft}
-              onClick={() => {
-                if (draft) onInput({ ...input, stickers: [...draft] })
-              }}
-            >
-              Copy current draft
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                onInput(defaultObservations())
-                setSelected(null)
-                setSelectedHeld(null)
-              }}
-            >
-              Clear observations
-            </button>
+        <div className="inference-stack inference-input">
+          <div className="inference-stack inference-heading">
+            <h2 id="inference-title">Cube inference</h2>
+            <p className="muted">Record the parts of the cube you can see.</p>
           </div>
-          <fieldset className="inference-card">
+          <fieldset className="inference-card inference-presets">
             <legend>Known parts of the cube</legend>
             <label className="check-label">
               <input
@@ -293,9 +286,6 @@ export function ObservationPanel({
               />
               White layer is solved · 21 stickers
             </label>
-            <p className="muted">
-              The white layer includes the adjacent row on each side face.
-            </p>
             <label className="check-label">
               <input
                 type="checkbox"
@@ -306,27 +296,39 @@ export function ObservationPanel({
               />
               Yellow face is solid · 9 stickers
             </label>
+            <p className="muted">
+              The white layer includes the adjacent row on each side face.
+            </p>
           </fieldset>
           <div className="inference-stack">
-            <h3>Canonical stickers</h3>
+            <div className="inference-board-heading">
+              <h3>Canonical stickers</h3>
+              <div className="button-row">
+                <button
+                  type="button"
+                  disabled={!draft}
+                  onClick={() => {
+                    if (draft) onInput({ ...input, stickers: [...draft] })
+                  }}
+                >
+                  Copy current draft
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    onInput(defaultObservations())
+                    setSelected(null)
+                    setSelectedHeld(null)
+                  }}
+                >
+                  Clear observations
+                </button>
+              </div>
+            </div>
             <p className="muted" id={`${id}-sticker-help`}>
               Select a sticker, then choose its observed color. With a sticker
               focused, use U, R, F, D, L, B, or ?.
             </p>
-            <div className="inference-legend">
-              <span>
-                <b aria-hidden="true">U</b> Observed or set by a checked preset
-              </span>
-              <span>
-                <b aria-hidden="true">=</b> Inferred certain
-              </span>
-              <span>
-                <b aria-hidden="true">···</b> Inferred possible colors
-              </span>
-              <span>
-                <b aria-hidden="true">?</b> Unknown
-              </span>
-            </div>
             <div
               className="face-net inference-net"
               aria-describedby={`${id}-sticker-help`}
@@ -420,7 +422,7 @@ export function ObservationPanel({
               ))}
             </div>
             {selected !== null && (
-              <div className="inference-stack">
+              <div className="inference-stack inference-palette">
                 <p>
                   Observed color for <strong>{faceletLabel(selected)}</strong>
                 </p>
@@ -431,99 +433,125 @@ export function ObservationPanel({
                 />
               </div>
             )}
+            <div className="inference-legend">
+              <span>
+                <b aria-hidden="true">U</b> Observed or preset
+              </span>
+              <span>
+                <b aria-hidden="true">=</b> Inferred certain
+              </span>
+              <span>
+                <b aria-hidden="true">···</b> Inferred possible colors
+              </span>
+              <span>
+                <b aria-hidden="true">?</b> Unknown
+              </span>
+            </div>
           </div>
-          <fieldset className="inference-card">
-            <legend>Face held toward you</legend>
-            <label className="check-label">
-              <input
-                type="checkbox"
-                checked={held !== null}
-                onChange={(event) => {
-                  onInput({
-                    ...input,
-                    heldFace: event.currentTarget.checked
-                      ? {
-                          stickers: Array<DraftFacelet>(9).fill(UNKNOWN),
-                          top: UNKNOWN,
-                        }
-                      : null,
-                  })
-                  setSelectedHeld(null)
-                }}
-              />
-              Record a face with an uncertain orientation
-            </label>
-            {held && (
-              <div className="inference-stack">
-                <p className="muted">
-                  Enter the nine stickers as you see them, then identify the
-                  center facing up.
-                </p>
-                <div
-                  className="sticker-grid inference-held"
-                  role="group"
-                  aria-label="Held front face"
-                >
-                  {held.stickers.map((color, index) => (
-                    <button
-                      key={index}
-                      type="button"
-                      className="sticker"
-                      style={paint(color)}
-                      aria-label={`Held front, row ${Math.floor(index / 3) + 1}, column ${(index % 3) + 1}, ${PALETTE[color].name}`}
-                      aria-pressed={selectedHeld === index}
-                      onClick={() => setSelectedHeld(index)}
-                      onKeyDown={(event) =>
-                        editWithKey(event, (value) => {
-                          setSelectedHeld(index)
-                          observeHeld(index, value)
-                        })
-                      }
-                    >
-                      {color}
-                    </button>
-                  ))}
-                </div>
-                {selectedHeld !== null && (
-                  <ColorButtons
-                    label="Selected held front sticker color"
-                    selected={held.stickers[selectedHeld] ?? UNKNOWN}
-                    onChoose={(color) => observeHeld(selectedHeld, color)}
-                  />
-                )}
+          <details
+            id="inference-held-face"
+            className="inference-card inference-disclosure"
+          >
+            <summary>
+              Face held toward you
+              {held && <span className="muted"> · In use</span>}
+            </summary>
+            <div className="inference-stack">
+              <label className="check-label">
+                <input
+                  type="checkbox"
+                  checked={held !== null}
+                  onChange={(event) => {
+                    onInput({
+                      ...input,
+                      heldFace: event.currentTarget.checked
+                        ? {
+                            stickers: Array<DraftFacelet>(9).fill(UNKNOWN),
+                            top: UNKNOWN,
+                          }
+                        : null,
+                    })
+                    setSelectedHeld(null)
+                  }}
+                />
+                Record a face with an uncertain orientation
+              </label>
+              {held && (
                 <div className="inference-stack">
-                  <p>Center facing up</p>
-                  <ColorButtons
-                    label="Center facing up"
-                    selected={held.top}
-                    onChoose={observeTop}
-                  />
+                  <p className="muted">
+                    Enter the nine stickers as you see them, then identify the
+                    center facing up.
+                  </p>
+                  <div
+                    className="sticker-grid inference-held"
+                    role="group"
+                    aria-label="Held front face"
+                  >
+                    {held.stickers.map((color, index) => (
+                      <button
+                        key={index}
+                        type="button"
+                        className="sticker"
+                        style={paint(color)}
+                        aria-label={`Held front, row ${Math.floor(index / 3) + 1}, column ${(index % 3) + 1}, ${PALETTE[color].name}`}
+                        aria-pressed={selectedHeld === index}
+                        onClick={() => setSelectedHeld(index)}
+                        onKeyDown={(event) =>
+                          editWithKey(event, (value) => {
+                            setSelectedHeld(index)
+                            observeHeld(index, value)
+                          })
+                        }
+                      >
+                        {color}
+                      </button>
+                    ))}
+                  </div>
+                  {selectedHeld !== null && (
+                    <ColorButtons
+                      label="Selected held front sticker color"
+                      selected={held.stickers[selectedHeld] ?? UNKNOWN}
+                      onChoose={(color) => observeHeld(selectedHeld, color)}
+                    />
+                  )}
+                  <div className="inference-stack">
+                    <p>Center facing up</p>
+                    <ColorButtons
+                      label="Center facing up"
+                      selected={held.top}
+                      onChoose={observeTop}
+                    />
+                  </div>
                 </div>
-              </div>
-            )}
-          </fieldset>
-        </div>
-        <div className="inference-stack inference-results">
-          <div className="inference-stack">
-            <h3 ref={resultsHeading} tabIndex={-1}>
-              Analysis
-            </h3>
-            <div className="button-row">
-              <button
-                type="button"
-                className="primary"
-                disabled={running}
-                onClick={() => restart(onAnalyze)}
-              >
-                Analyze observations
-              </button>
-              {running && (
-                <button type="button" onClick={() => restart(onCancel)}>
-                  Cancel
-                </button>
               )}
             </div>
-            <div className="inference-stack" role="status">
+          </details>
+          <div className="button-row inference-actions">
+            <button
+              type="button"
+              className="primary"
+              disabled={running}
+              onClick={() => restart(onAnalyze)}
+            >
+              Analyze observations
+            </button>
+            {running && (
+              <button type="button" onClick={() => restart(onCancel)}>
+                Cancel
+              </button>
+            )}
+          </div>
+        </div>
+        <div className="inference-stack inference-results">
+          <div className="inference-stack inference-heading">
+            <h3 id="inference-results" ref={resultsHeading} tabIndex={-1}>
+              Analysis
+            </h3>
+            <div
+              className="inference-stack inference-status"
+              role="status"
+              data-state={running ? 'working' : (outcome?.kind ?? 'idle')}
+            >
               {running ? (
                 <p>{progress || 'Analyzing observations…'}</p>
               ) : outcome && outcome.kind !== 'complete' ? (
@@ -546,18 +574,24 @@ export function ObservationPanel({
                   {countFormat.format(Math.round(complete.elapsedMs))} ms.
                 </p>
               ) : (
-                <p className="muted">
-                  Each analysis has a {INFERENCE_DEADLINE_MS / 1000}-second time
-                  limit and a computation limit.
-                </p>
+                <>
+                  <p>
+                    Analyze your clues to count the legal completions and find
+                    the next sticker to check.
+                  </p>
+                  <p className="muted">
+                    {INFERENCE_DEADLINE_MS / 1000}-second time limit per
+                    analysis.
+                  </p>
+                </>
               )}
             </div>
           </div>
           {complete && (
             <>
               {complete.conflicts.length > 0 && (
-                <div className="inference-card inference-stack">
-                  <h3>Contradictory observations</h3>
+                <div className="inference-card inference-stack inference-conflicts">
+                  <h4>Contradictory observations</h4>
                   <p>
                     <strong>0 legal completions</strong>
                   </p>
@@ -568,7 +602,9 @@ export function ObservationPanel({
                   </ul>
                   {complete.repairs.length > 0 && (
                     <>
-                      <h4>Possible repairs</h4>
+                      <p>
+                        <strong>Possible repairs</strong>
+                      </p>
                       <ul>
                         {complete.repairs.map(({ label, count }, index) => (
                           <li key={index}>
@@ -582,7 +618,7 @@ export function ObservationPanel({
               )}
               {poseQuestion && (
                 <div className="inference-card inference-stack">
-                  <h3>Confirm how you held the cube</h3>
+                  <h4>Confirm how you held the cube</h4>
                   <p>{poseQuestion.prompt}</p>
                   <ColorButtons
                     label={
@@ -615,48 +651,73 @@ export function ObservationPanel({
                 </div>
               )}
               {complete.hypotheses.length > 1 && (
-                <div className="inference-card inference-stack">
-                  <h3>Pose hypotheses</h3>
-                  <p className="muted">
-                    Choose a pose to inspect its exact count and sticker
-                    possibilities. A cube can appear under multiple poses.
-                  </p>
-                  <div
-                    className="inference-poses"
-                    role="group"
-                    aria-label="Pose hypotheses"
-                  >
-                    {complete.hypotheses.map(({ id: pose, label, count }) => (
-                      <button
-                        key={pose}
-                        type="button"
-                        disabled={count === 0n}
-                        aria-pressed={settings.selectedPose === pose}
-                        onClick={() =>
-                          updateQuestionSettings({
-                            ...settings,
-                            selectedPose: pose,
-                            skipped: [],
-                          })
-                        }
-                      >
-                        <span>{label}</span>
-                        <strong>{exactCount(count)}</strong>
-                      </button>
-                    ))}
+                <details className="inference-card inference-disclosure">
+                  <summary>
+                    Pose hypotheses{' '}
+                    <span className="muted">
+                      · {complete.hypotheses.length}
+                    </span>
+                  </summary>
+                  <div className="inference-stack">
+                    <p className="muted">
+                      Choose a pose to inspect its exact count and sticker
+                      possibilities. A cube can appear under multiple poses.
+                    </p>
+                    <div
+                      className="inference-poses"
+                      role="group"
+                      aria-label="Pose hypotheses"
+                    >
+                      {complete.hypotheses.map(({ id: pose, label, count }) => (
+                        <button
+                          key={pose}
+                          type="button"
+                          disabled={count === 0n}
+                          aria-pressed={settings.selectedPose === pose}
+                          onClick={() =>
+                            updateQuestionSettings({
+                              ...settings,
+                              selectedPose: pose,
+                              skipped: [],
+                            })
+                          }
+                        >
+                          <span>{label}</span>
+                          <strong>{exactCount(count)}</strong>
+                        </button>
+                      ))}
+                    </div>
                   </div>
-                </div>
+                </details>
               )}
               {focus && (
-                <div className="inference-card inference-stack">
-                  <h3>{focus.label}</h3>
+                <div className="inference-card inference-stack inference-exact">
+                  <h4>{focus.label}</h4>
                   <p className="inference-count">
                     <strong>{exactCount(focus.count)}</strong> legal{' '}
                     {focus.count === 1n ? 'completion' : 'completions'}
                   </p>
+                  {identified &&
+                    identified.length === 54 &&
+                    (conflictsWithDraft ? (
+                      <p className="muted">
+                        This result differs from your open cube entry. Review
+                        that draft before replacing it.
+                      </p>
+                    ) : (
+                      <div className="button-row">
+                        <button
+                          type="button"
+                          className="primary"
+                          onClick={() => onSolveIdentified(identified)}
+                        >
+                          Solve this identified cube
+                        </button>
+                      </div>
+                    ))}
                   {question && (
                     <div className="inference-stack inference-next">
-                      <h4>Next sticker to check</h4>
+                      <h5>Next sticker to check</h5>
                       <p>
                         What color is{' '}
                         <strong>{faceletLabel(question.index)}</strong>?
@@ -733,7 +794,7 @@ export function ObservationPanel({
               )}
             </>
           )}
-          <details className="inference-card">
+          <details className="inference-card inference-disclosure">
             <summary>Question settings</summary>
             <div className="inference-stack">
               <fieldset className="inference-visible">
@@ -792,6 +853,14 @@ export function ObservationPanel({
               )}
             </div>
           </details>
+          <div className="inference-stack inference-plan-link">
+            <p className="muted">
+              Check which moves reach your goal in every compatible cube.
+            </p>
+            <button type="button" onClick={onPlan}>
+              Go to verified planning <span aria-hidden="true">↓</span>
+            </button>
+          </div>
         </div>
       </div>
     </section>

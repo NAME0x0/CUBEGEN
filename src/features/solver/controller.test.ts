@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { serializeCube } from '../../core/cube'
+import { referenceClockwise } from '../../../tests/fixtures/outer-turns'
+import { serializeCube, type DraftFacelet } from '../../core/cube'
 import { parseAlgorithm } from '../../core/notation'
 import { currentSnapshot } from '../sandbox/session'
 import {
@@ -43,6 +44,62 @@ const searching = () => updateLab(apply(startLab(), 'R U'), { type: 'solve' })
 const ready = () => complete(searching())
 
 describe('solver and tutor transactions', () => {
+  it('commits the entered cube and captures it for solving in one action', () => {
+    const physical = referenceClockwise.F.map(
+      (index) => SOLVED_FACELETS[index] as DraftFacelet,
+    )
+    const draft = physical.map((color, index) => (index === 16 ? '?' : color))
+    const lab = updateLab(apply(startLab(), 'R U'), {
+      type: 'sandbox',
+      action: { type: 'load-draft', facelets: draft },
+    })
+    expect(cubeString(lab)).not.toBe(physical.join(''))
+    const captured = updateLab(lab, {
+      type: 'solve-entered',
+      draft,
+      completed: physical,
+    })
+    expect(cubeString(captured)).toBe(physical.join(''))
+    expect(captured.session.draft).toBeNull()
+    expect(captured.job?.facelets).toBe(cubeString(captured))
+    expect(captured.job?.revision).toBe(
+      currentSnapshot(captured.session).revision,
+    )
+    const solved = complete(captured, captured.job!, "F'")
+    expect(solved.plan?.input).toBe(physical.join(''))
+    expect(solved.plan?.steps[0]?.after).toBe(SOLVED_FACELETS)
+  })
+
+  it('keeps the prior playable cube on incomplete, contradictory, or stale entry', () => {
+    const physical = referenceClockwise.F.map(
+      (index) => SOLVED_FACELETS[index] as DraftFacelet,
+    )
+    const draft = physical.map((color, index) => (index === 16 ? '?' : color))
+    const lab = updateLab(startLab(), {
+      type: 'sandbox',
+      action: { type: 'load-draft', facelets: draft },
+    })
+    expect(
+      updateLab(lab, { type: 'solve-entered', draft, completed: draft }),
+    ).toBe(lab)
+    expect(
+      updateLab(lab, {
+        type: 'solve-entered',
+        draft,
+        completed: Array.from(SOLVED_FACELETS) as DraftFacelet[],
+      }),
+    ).toBe(lab)
+    const changed = updateLab(lab, {
+      type: 'sandbox',
+      action: { type: 'edit', index: 16, color: 'B' },
+    })
+    expect(
+      updateLab(changed, { type: 'solve-entered', draft, completed: physical }),
+    ).toBe(changed)
+    expect(changed.job).toBeNull()
+    expect(cubeString(changed)).toBe(SOLVED_FACELETS)
+  })
+
   it('accepts only independent solutions for an active capture', () => {
     const lab = searching()
     expect(complete(lab, lab.job!, "R' U'").notice).toMatch(

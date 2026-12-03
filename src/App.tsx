@@ -3,11 +3,11 @@ import {
   Suspense,
   useCallback,
   useEffect,
+  useLayoutEffect,
   useReducer,
   useRef,
   useState,
   useSyncExternalStore,
-  type CSSProperties,
 } from 'react'
 import {
   UNKNOWN,
@@ -16,13 +16,7 @@ import {
   whiteProgress,
   type DraftFacelet,
 } from './core/cube'
-import {
-  FACELETS,
-  HOME_POSE,
-  canonicalFaceAt,
-  faceletLabel,
-  turnPose,
-} from './core/geometry'
+import { HOME_POSE, canonicalFaceAt, turnPose } from './core/geometry'
 import {
   FACES,
   formatAlgorithm,
@@ -30,8 +24,14 @@ import {
   parseAlgorithm,
   type Move,
 } from './core/notation'
-import { PALETTE } from './features/sandbox/palette'
+import { PALETTE, stickerStyle } from './features/sandbox/palette'
 import { CubeViewBoundary } from './features/sandbox/CubeViewBoundary'
+import {
+  DraftEditor,
+  type DraftEditorHandle,
+} from './features/sandbox/DraftEditor'
+import { FaceletNet } from './features/sandbox/FaceletNet'
+import { useDraftAssistance } from './features/sandbox/draftAssistance'
 import {
   MAX_QUEUE,
   TURN_MS,
@@ -43,6 +43,7 @@ import { SolutionTutor } from './features/solver/SolutionTutor'
 import {
   PLAYBACK,
   guidedStep,
+  inSync,
   startLab,
   updateLab,
   type PlaybackSpeed,
@@ -57,8 +58,20 @@ const startingAlgorithm = "R U R' U'"
 const startingSeed = '20261202'
 const motionQuery = '(prefers-reduced-motion: reduce)'
 const amounts = [1, 3, 2] as const
-const colors = [...FACES, UNKNOWN] as const
 const loadingView = <p className="view-message">Loading 3D view…</p>
+const workspaces = {
+  practice: 'Practice',
+  solve: 'Solve',
+  analyze: 'Analyze',
+  strategy: 'Strategy',
+}
+type Workspace = keyof typeof workspaces
+const workspaceNames = Object.keys(workspaces) as Workspace[]
+const turnDirections = {
+  1: 'clockwise',
+  2: 'half turn',
+  3: 'counterclockwise',
+} as const
 
 function subscribeToMotion(change: () => void) {
   const query = window.matchMedia(motionQuery)
@@ -70,10 +83,6 @@ function getReducedMotion() {
   return window.matchMedia(motionQuery).matches
 }
 
-function stickerStyle(color: DraftFacelet): CSSProperties {
-  return { backgroundColor: PALETTE[color].paint, color: PALETTE[color].ink }
-}
-
 function commandLabel(command: ReturnType<typeof currentSnapshot>['command']) {
   switch (command.kind) {
     case 'start':
@@ -81,7 +90,7 @@ function commandLabel(command: ReturnType<typeof currentSnapshot>['command']) {
     case 'reset':
       return 'Reset cube'
     case 'draft':
-      return 'Applied sticker draft'
+      return 'Your entered cube'
     case 'turn':
       return formatAlgorithm([command.move])
     case 'scramble':
@@ -98,6 +107,8 @@ export function App() {
     [],
   )
   const [solver] = useState(() => new SolverClient())
+  const [workspace, setWorkspace] = useState<Workspace>('practice')
+  const [view, setView] = useState<'3d' | '2d'>('3d')
   const [hintOverride, setHint] = useState<number | null>(null)
   const hint = hintOverride ?? automaticHint(lab.reports)
   const [notation, setNotation] = useState(false)
@@ -110,11 +121,17 @@ export function App() {
   const [viewReady, setViewReady] = useState(false)
   const [unavailable, setUnavailable] = useState(false)
   const [selected, setSelected] = useState<number | null>(null)
-  const [pasted, setPasted] = useState('')
-  const [pasteError, setPasteError] = useState('')
-  const editButton = useRef<HTMLButtonElement>(null)
+  const [checkAttempt, setCheckAttempt] = useState(0)
+  const [cancelledCheck, setCancelledCheck] = useState<
+    readonly DraftFacelet[] | null
+  >(null)
+  const focusTarget = useRef<string | null>(null)
+  const stageRef = useRef<HTMLElement>(null)
+  const draftEditorRef = useRef<DraftEditorHandle>(null)
   const reduced = useSyncExternalStore(subscribeToMotion, getReducedMotion)
-  const instant = reduced || unavailable || !viewReady
+  const inStudio = workspace === 'practice' || workspace === 'solve'
+  const showNet = unavailable || view === '2d'
+  const instant = reduced || showNet || !viewReady || !inStudio
   const active = session.queue[0]
   const turnDuration =
     active?.source === 'tutor' || active?.source === 'recovery'
@@ -174,22 +191,45 @@ export function App() {
     return () => window.clearTimeout(timer)
   }, [active, instant, playbackCursor, speed, target])
 
-  const { cube, revision } = currentSnapshot(session)
+  const { cube, revision, command } = currentSnapshot(session)
   const playable = toFacelets(cube)
   const facelets = session.draft ?? playable
   const editing = session.draft !== null
-  const guidance = hint >= 1 ? guidedStep(lab) : undefined
+  const guidance =
+    workspace === 'solve' && hint >= 1 ? guidedStep(lab) : undefined
   const layer = new Set(guidance?.layer)
   const changes = new Set(hint >= 3 ? guidance?.changed : undefined)
   const validation = session.draft && validateFacelets(session.draft)
-  const progress = whiteProgress(playable)
-  const errors =
-    validation && validation.kind !== 'valid' ? validation.diagnostics : []
-  const flagged = new Set(
-    errors
-      .filter(({ code }) => code !== 'incomplete')
-      .flatMap(({ facelets }) => facelets),
+  const checkPaused = session.draft !== null && session.draft === cancelledCheck
+  const assistance = useDraftAssistance(
+    checkPaused ? null : session.draft,
+    checkAttempt,
   )
+  const progress = whiteProgress(playable)
+  const solved = playable.every(
+    (color, index) => color === FACES[Math.floor(index / 9)],
+  )
+  const stageMove =
+    active?.move ?? (command.kind === 'turn' ? command.move : null)
+  const moveCue =
+    !editing && stageMove && (workspace === 'practice' || hint >= 1)
+      ? [
+          PALETTE[stageMove.face].name,
+          workspace === 'practice' || hint >= 2
+            ? turnDirections[stageMove.amount]
+            : '',
+          workspace === 'practice' || (hint >= 2 && notation)
+            ? formatAlgorithm([stageMove])
+            : '',
+        ]
+          .filter(Boolean)
+          .join(' · ')
+      : ''
+  useLayoutEffect(() => {
+    if (!focusTarget.current) return
+    document.getElementById(focusTarget.current)?.focus()
+    focusTarget.current = null
+  }, [workspace, editing])
 
   let moves: readonly Move[] = []
   let notationError = ''
@@ -212,9 +252,66 @@ export function App() {
     dispatch({ type: 'enqueue', moves: word, source, instant })
   }
 
+  function openWorkspace(next: Workspace) {
+    if (next === workspace) return
+    if (workspace === 'solve' && target !== null)
+      act({ type: 'target', cursor: null })
+    setWorkspace(next)
+    window.scrollTo(0, 0)
+  }
+
+  function openSolve() {
+    if (active) return
+    focusTarget.current = 'tutor-title'
+    openWorkspace('solve')
+    if (!lab.plan || !inSync(lab)) act({ type: 'solve' })
+  }
+
+  function revealSolveControl(control: HTMLElement) {
+    const stage = stageRef.current
+    if (
+      !stage ||
+      workspace !== 'solve' ||
+      !window.matchMedia('(max-width: 720px)').matches
+    )
+      return
+    if (getComputedStyle(stage).position !== 'sticky') return
+    requestAnimationFrame(() => {
+      if (document.activeElement !== control) return
+      const overlap =
+        stage.getBoundingClientRect().bottom +
+        8 -
+        control.getBoundingClientRect().top
+      if (overlap > 0) window.scrollBy(0, -overlap)
+    })
+  }
+
+  function enterMyCube() {
+    focusTarget.current = 'net-title'
+    openWorkspace('practice')
+    if (!editing) blankDraft()
+  }
+
+  function blankDraft() {
+    dispatch({ type: 'blank-draft' })
+    setSelected(null)
+  }
+
+  function editDraft(index: number) {
+    focusTarget.current = `editor-sticker-${index}`
+    dispatch({ type: 'start-draft' })
+  }
+
   function selectSticker(index: number) {
-    if (!editing) dispatch({ type: 'start-draft' })
+    if (workspace !== 'practice') return
+    if (!editing) editDraft(index)
     setSelected(index)
+  }
+
+  function pickPreviewSticker(index: number) {
+    if (workspace !== 'practice') return
+    if (editing) draftEditorRef.current?.focusSticker(index)
+    else selectSticker(index)
   }
 
   function paint(index: number, color: DraftFacelet) {
@@ -222,553 +319,587 @@ export function App() {
     dispatch({ type: 'edit', index, color })
   }
 
-  function loadDraft() {
-    const normalized = Array.from(pasted.toUpperCase().replace(/\s+/gu, ''))
+  function useConfirmed() {
     if (
-      normalized.length !== 54 ||
-      normalized.some((sticker) => !colors.includes(sticker as DraftFacelet))
-    ) {
-      setPasteError('Enter 54 facelets in URFDLB order using U R F D L B or ?.')
+      !session.draft ||
+      assistance.kind !== 'ready' ||
+      !assistance.confirmed.length
+    )
       return
+    const next = [...session.draft]
+    for (const { index, color } of assistance.confirmed) {
+      if (next[index] === UNKNOWN) next[index] = color
     }
-    dispatch({ type: 'load-draft', facelets: normalized as DraftFacelet[] })
-    setPasteError('')
+    dispatch({ type: 'load-draft', facelets: next })
+  }
+
+  function solveEntered(completed: readonly DraftFacelet[]) {
+    focusTarget.current = 'tutor-title'
+    openWorkspace('solve')
+    act({ type: 'solve-entered', draft: session.draft, completed })
+    setSelected(null)
+    setCancelledCheck(null)
+  }
+
+  function solveDraft() {
+    const completed =
+      validation?.kind === 'valid'
+        ? session.draft
+        : assistance.kind === 'ready'
+          ? assistance.completed
+          : null
+    if (session.draft && completed) solveEntered(completed)
   }
 
   function endDraft(apply: boolean) {
+    focusTarget.current = 'enter-cube'
     dispatch({ type: apply ? 'commit-draft' : 'discard-draft' })
     setSelected(null)
-    setPasted('')
-    setPasteError('')
-    editButton.current?.focus()
+    setCancelledCheck(null)
   }
 
   function restart() {
+    if (!window.confirm('Reset the cube and clear all work in this session?'))
+      return
     dispatch({ type: 'restart' })
+    setWorkspace('practice')
+    setView('3d')
     setAlgorithm(startingAlgorithm)
     setSeed(startingSeed)
     setPose(HOME_POSE)
     setCameraVersion((version) => version + 1)
     setSelected(null)
-    setPasted('')
-    setPasteError('')
+    setCancelledCheck(null)
     setHint(null)
     setNotation(false)
     setSpeed('normal')
     setSessionVersion((version) => version + 1)
+    window.scrollTo(0, 0)
   }
+
+  const stickerEditor = {
+    onSelect: selectSticker,
+    onPaint: paint,
+  }
+  const whiteStatus = (
+    <div className="cube-status" aria-label="Playable cube status">
+      <span>
+        White face{' '}
+        <strong data-solved={progress.face}>
+          {progress.face ? 'Solved' : 'Unsolved'}
+        </strong>
+      </span>
+      <span>
+        Whole white layer{' '}
+        <strong data-solved={progress.layer}>
+          {progress.layer ? 'Solved' : 'Unsolved'}
+        </strong>
+      </span>
+    </div>
+  )
 
   return (
     <main>
+      <a className="skip-link" href="#workspace">
+        Skip to workspace
+      </a>
       <header className="topbar">
-        <a className="brand" href="#main">
+        <button
+          className="brand"
+          type="button"
+          onClick={() => openWorkspace('practice')}
+        >
           <span className="brand-mark" aria-hidden="true">
             ◈
           </span>
           CUBEGEN
-        </a>
-        <span className="session-badge">
-          <span aria-hidden="true">●</span> Session only
-        </span>
+        </button>
+        <nav className="workspace-nav" aria-label="Workspace">
+          {workspaceNames.map((name) => (
+            <button
+              key={name}
+              type="button"
+              aria-current={workspace === name ? 'page' : undefined}
+              aria-controls={`${name}-workspace`}
+              onClick={() => openWorkspace(name)}
+            >
+              {workspaces[name]}
+            </button>
+          ))}
+        </nav>
+        <button className="reset-session" type="button" onClick={restart}>
+          Reset session
+        </button>
       </header>
-
-      <div className="page-heading" id="main" tabIndex={-1}>
-        <div>
-          <h1>Cube sandbox</h1>
-        </div>
-        <p>
-          Turn the cube, replay sequences, or enter stickers from a physical
-          cube.{' '}
-          <a className="tutor-link" href="#tutor-title">
-            Open solver and tutor
-          </a>{' '}
-          ·{' '}
-          <a className="tutor-link" href="#inference-title">
-            Analyze sticker clues
-          </a>{' '}
-          ·{' '}
-          <a className="tutor-link" href="#planning-title">
-            Check a plan
-          </a>{' '}
-          ·{' '}
-          <a className="tutor-link" href="#lab-title">
-            Explore strategies
-          </a>
-        </p>
-      </div>
-
-      <div className={unavailable ? 'workspace without-3d' : 'workspace'}>
-        <section className="panel view-panel" aria-labelledby="view-title">
-          <div className="panel-heading">
-            <h2 id="view-title">Cube view</h2>
-            <span className="pill">
-              {editing ? 'Sticker draft' : 'Playable cube'}
-            </span>
-          </div>
-          <div className={unavailable ? 'viewport unavailable' : 'viewport'}>
-            {unavailable ? (
-              <p className="view-message" role="status">
-                3D unavailable. Use the 2D facelets below.
-              </p>
-            ) : (
-              <CubeViewBoundary onUnavailable={viewFailed}>
-                <Suspense fallback={loadingView}>
-                  <CubeView
-                    facelets={facelets}
-                    pose={pose}
-                    turn={instant ? undefined : active}
-                    selected={editing ? selected : null}
-                    layer={layer}
-                    changed={changes}
-                    turnDuration={turnDuration}
-                    cameraVersion={cameraVersion}
-                    onSelect={selectSticker}
-                    onFinish={finish}
-                    onUnavailable={viewFailed}
-                    onReady={viewCreated}
-                  />
-                </Suspense>
-              </CubeViewBoundary>
-            )}
-          </div>
-          {!unavailable && (
-            <p className="stage-hint">
-              Drag to orbit · Scroll or pinch to zoom · Select a sticker to edit
-            </p>
-          )}
-          {!unavailable && (
-            <div className="view-tools">
-              <div className="button-row">
+      <div className="workspace-content" id="workspace" tabIndex={-1}>
+        <h1 className="sr-only">{workspaces[workspace]} workspace</h1>
+        <div
+          className="studio"
+          hidden={!inStudio}
+          data-workspace={workspace}
+          data-editing={editing}
+          data-view={showNet ? '2d' : '3d'}
+        >
+          <section
+            className="panel view-panel studio-stage"
+            aria-labelledby="view-title"
+            ref={stageRef}
+            hidden={workspace === 'practice' && editing && showNet}
+          >
+            <div className="panel-heading">
+              <div className="stage-heading">
+                <h2 id="view-title">Live cube</h2>
+                <span className="stage-state" data-solved={!editing && solved}>
+                  {editing ? 'Sticker draft' : solved ? 'Solved' : 'Unsolved'}
+                </span>
+              </div>
+              <div className="view-switch" role="group" aria-label="Cube view">
                 <button
                   type="button"
-                  onClick={() => setPose(turnPose(pose, 'U'))}
+                  aria-pressed={!showNet}
+                  disabled={unavailable}
+                  onClick={() => setView('3d')}
                 >
-                  Yaw cube
+                  3D
                 </button>
                 <button
                   type="button"
-                  onClick={() => setPose(turnPose(pose, 'R'))}
-                >
-                  Pitch cube
-                </button>
-                <button
-                  type="button"
+                  aria-pressed={showNet}
                   onClick={() => {
-                    setPose(HOME_POSE)
-                    setCameraVersion((version) => version + 1)
+                    if (editing && workspace === 'practice')
+                      document.getElementById('net-title')?.focus()
+                    setView('2d')
                   }}
                 >
-                  Reset view
-                </button>
-              </div>
-              <output className="muted" aria-label="Inspection pose">
-                Up {canonicalFaceAt(pose, 'U')} · Front{' '}
-                {canonicalFaceAt(pose, 'F')} · Right{' '}
-                {canonicalFaceAt(pose, 'R')}
-              </output>
-            </div>
-          )}
-          <div className="cube-status" aria-label="Playable cube status">
-            <span>
-              White face{' '}
-              <strong data-solved={progress.face}>
-                {progress.face ? 'Solved' : 'Unsolved'}
-              </strong>
-            </span>
-            <span>
-              Whole white layer{' '}
-              <strong data-solved={progress.layer}>
-                {progress.layer ? 'Solved' : 'Unsolved'}
-              </strong>
-            </span>
-            <span>
-              Revision <strong>{revision}</strong>
-            </span>
-          </div>
-        </section>
-
-        <section
-          className="panel controls-panel"
-          aria-labelledby="control-title"
-        >
-          <div className="panel-heading">
-            <h2 id="control-title">Turn controls</h2>
-            <span className="pill" role="status">
-              {active ? `${session.queue.length} queued` : 'Ready'}
-            </span>
-          </div>
-          <div className="controls-body">
-            <p className="muted">
-              Turns use the fixed face labels, independent of the view.
-            </p>
-            <div className="turn-grid">
-              {FACES.map((face) => (
-                <div className="turn-face" key={face}>
-                  {amounts.map((amount) => {
-                    const move = { face, amount }
-                    const label = formatAlgorithm([move])
-                    return (
-                      <button
-                        key={amount}
-                        aria-label={`Turn ${label}`}
-                        type="button"
-                        disabled={editing || queueFull}
-                        onClick={() => enqueue([move], 'face')}
-                      >
-                        {label}
-                      </button>
-                    )
-                  })}
-                </div>
-              ))}
-            </div>
-
-            <div className="control-section">
-              <label htmlFor="algorithm">Outer-turn sequence</label>
-              <p className="muted" id="notation-help">
-                Space-separated U R F D L B with an optional prime (') or 2.
-              </p>
-              <input
-                id="algorithm"
-                value={algorithm}
-                autoComplete="off"
-                spellCheck={false}
-                onChange={(event) => setAlgorithm(event.currentTarget.value)}
-                aria-describedby={
-                  notationError
-                    ? 'notation-help notation-error'
-                    : 'notation-help'
-                }
-                aria-invalid={Boolean(notationError)}
-              />
-              {notationError ? (
-                <p className="error" role="alert" id="notation-error">
-                  {notationError}
-                </p>
-              ) : (
-                <div className="inverse">
-                  <span className="muted">Inverse</span>
-                  <output htmlFor="algorithm" aria-label="Inverse sequence">
-                    {formatAlgorithm(inverse) || '—'}
-                  </output>
-                </div>
-              )}
-              {session.queue.length + moves.length > MAX_QUEUE && (
-                <p className="error">
-                  The turn queue holds up to {MAX_QUEUE} moves.
-                </p>
-              )}
-              <div className="button-row">
-                <button
-                  type="button"
-                  className="primary"
-                  disabled={!canRun}
-                  onClick={() => enqueue(moves, 'sequence')}
-                >
-                  Apply sequence
-                </button>
-                <button
-                  type="button"
-                  disabled={!canRun}
-                  onClick={() => enqueue(inverse, 'inverse')}
-                >
-                  Apply inverse
+                  2D
                 </button>
               </div>
             </div>
-
-            <div className="control-section">
-              <label htmlFor="seed">Scramble seed</label>
-              <div className="seed-row">
-                <input
-                  id="seed"
-                  inputMode="numeric"
-                  value={seed}
-                  onChange={(event) => setSeed(event.currentTarget.value)}
-                  aria-invalid={!validSeed}
-                  aria-describedby="seed-help"
-                />
-                <button
-                  type="button"
-                  disabled={editing || !validSeed}
-                  onClick={() =>
-                    dispatch({ type: 'scramble', seed: seedNumber })
-                  }
-                >
-                  Scramble
-                </button>
-              </div>
-              <p className={validSeed ? 'muted' : 'error'} id="seed-help">
-                Use a whole number from 0 to 4,294,967,295. Scrambles apply 25
-                legal turns from solved.
-              </p>
-            </div>
-
-            <div className="button-row control-section">
-              <button
-                type="button"
-                disabled={editing || session.cursor === 0}
-                onClick={() => dispatch({ type: 'undo' })}
-              >
-                Undo
-              </button>
-              <button
-                type="button"
-                disabled={
-                  editing || session.cursor === session.history.length - 1
-                }
-                onClick={() => dispatch({ type: 'redo' })}
-              >
-                Redo
-              </button>
-              <button
-                type="button"
-                disabled={!active}
-                onClick={() => dispatch({ type: 'cancel' })}
-              >
-                Cancel turns
-              </button>
-              <button
-                type="button"
-                disabled={editing}
-                onClick={() => dispatch({ type: 'reset' })}
-              >
-                Reset cube
-              </button>
-            </div>
-          </div>
-        </section>
-
-        <section className="panel net-panel" aria-labelledby="net-title">
-          <div className="panel-heading">
-            <h2 id="net-title">2D facelets</h2>
-            <button
-              ref={editButton}
-              type="button"
-              onClick={() =>
-                editing ? endDraft(false) : dispatch({ type: 'start-draft' })
-              }
-            >
-              {editing ? 'Discard draft' : 'Edit stickers'}
-            </button>
-          </div>
-          <div className="net-body">
-            <p className="muted" id="facelet-help">
-              Select a sticker and choose a color, or focus a sticker and type U
-              R F D L B or ?. Each face is shown from outside.
-            </p>
-            {editing && (
-              <div className="editor">
-                <div className="button-row">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      dispatch({ type: 'blank-draft' })
-                      setSelected(null)
-                    }}
-                  >
-                    Start with unknowns
-                  </button>
-                  <button
-                    type="button"
-                    className="primary"
-                    disabled={validation?.kind !== 'valid'}
-                    onClick={() => endDraft(true)}
-                  >
-                    Apply draft
-                  </button>
-                </div>
-                <div className="paint-panel">
-                  <p>
-                    {selected === null
-                      ? 'Select a sticker to color.'
-                      : `Selected ${faceletLabel(selected)} · ${PALETTE[facelets[selected]!].name}`}
-                  </p>
-                  <div
-                    className="swatches"
-                    role="group"
-                    aria-label="Sticker colors"
-                  >
-                    {colors.map((color) => (
-                      <button
-                        key={color}
-                        type="button"
-                        style={stickerStyle(color)}
-                        disabled={selected === null}
-                        onClick={() => {
-                          if (selected !== null) paint(selected, color)
-                        }}
-                      >
-                        {PALETTE[color].name}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-                <div className="draft-status" role="status">
-                  {validation?.kind === 'valid' ? (
-                    <p>Complete legal cube. Apply the draft to play.</p>
-                  ) : (
-                    <ul>
-                      {errors.map((diagnostic) => (
-                        <li key={diagnostic.message}>{diagnostic.message}</li>
-                      ))}
-                    </ul>
-                  )}
-                </div>
-                <details>
-                  <summary>Load facelet text</summary>
-                  <label htmlFor="facelet-paste">
-                    54 stickers in URFDLB order, with ? for unknown
-                  </label>
-                  <textarea
-                    id="facelet-paste"
-                    value={pasted}
-                    rows={2}
-                    spellCheck={false}
-                    aria-invalid={Boolean(pasteError)}
-                    aria-describedby={
-                      pasteError ? 'facelet-paste-error' : undefined
-                    }
-                    onChange={(event) => {
-                      setPasted(event.currentTarget.value)
-                      setPasteError('')
-                    }}
-                  />
-                  {pasteError && (
-                    <p className="error" role="alert" id="facelet-paste-error">
-                      {pasteError}
-                    </p>
-                  )}
-                  <button type="button" onClick={loadDraft}>
-                    Load into draft
-                  </button>
-                </details>
+            {!unavailable && (
+              <div className="viewport" hidden={showNet}>
+                <CubeViewBoundary onUnavailable={viewFailed}>
+                  <Suspense fallback={loadingView}>
+                    <CubeView
+                      facelets={facelets}
+                      pose={pose}
+                      turn={instant ? undefined : active}
+                      selected={editing ? selected : null}
+                      layer={layer}
+                      changed={changes}
+                      turnDuration={turnDuration}
+                      cameraVersion={cameraVersion}
+                      onSelect={pickPreviewSticker}
+                      onFinish={finish}
+                      onUnavailable={viewFailed}
+                      onReady={viewCreated}
+                    />
+                  </Suspense>
+                </CubeViewBoundary>
               </div>
             )}
-            <div className="face-net" aria-describedby="facelet-help">
-              {FACES.map((face) => (
-                <div
-                  key={face}
-                  className={`face face-${face}`}
-                  role="group"
-                  aria-label={`${face} · ${PALETTE[face].name} center`}
+            {showNet && (
+              <div className="viewport net-viewport">
+                <FaceletNet
+                  facelets={facelets}
+                  layer={layer}
+                  changed={changes}
+                  editor={
+                    workspace === 'practice' && !editing
+                      ? stickerEditor
+                      : undefined
+                  }
+                />
+                {unavailable && (
+                  <p className="view-fallback" role="status">
+                    3D unavailable · 2D cube view
+                  </p>
+                )}
+              </div>
+            )}
+            <div className="move-cue" data-active={Boolean(active)}>
+              <div>
+                {moveCue ? (
+                  <>
+                    <span>{active ? 'Turning' : 'Last turn'}</span>
+                    <strong>{moveCue}</strong>
+                  </>
+                ) : (
+                  <span>
+                    {active
+                      ? 'Turning'
+                      : editing
+                        ? 'Playable state held'
+                        : workspace === 'solve' && command.kind === 'turn'
+                          ? 'Turn complete'
+                          : commandLabel(command)}
+                  </span>
+                )}
+              </div>
+              {workspace === 'solve' && (
+                <button
+                  type="button"
+                  aria-disabled={!active}
+                  onClick={() => {
+                    if (active) dispatch({ type: 'cancel' })
+                  }}
                 >
-                  <div className="face-label">
-                    <strong>{face}</strong> {PALETTE[face].name}
-                  </div>
-                  <div className="sticker-grid">
-                    {FACELETS.flatMap(({ face: stickerFace, number }, index) =>
-                      stickerFace !== face ? (
-                        []
-                      ) : (
-                        <button
-                          key={index}
-                          type="button"
-                          className="sticker"
-                          style={stickerStyle(facelets[index]!)}
-                          aria-label={`${face}${number}, ${PALETTE[facelets[index]!].name}`}
-                          aria-pressed={editing && selected === index}
-                          data-invalid={flagged.has(index)}
-                          data-guidance={
-                            changes.has(index)
-                              ? 'change'
-                              : layer.has(index)
-                                ? 'layer'
-                                : undefined
-                          }
-                          onClick={() => selectSticker(index)}
-                          onKeyDown={(event) => {
-                            if (event.altKey || event.ctrlKey || event.metaKey)
-                              return
-                            const key = event.key.toUpperCase() as DraftFacelet
-                            if (!colors.includes(key)) return
-                            event.preventDefault()
-                            paint(index, key)
-                          }}
-                        >
-                          {facelets[index]}
-                        </button>
-                      ),
-                    )}
-                  </div>
-                </div>
-              ))}
+                  Cancel turns
+                </button>
+              )}
             </div>
-          </div>
-        </section>
+            {(!showNet || workspace === 'solve') && (
+              <details className="view-options">
+                <summary>
+                  {workspace === 'solve'
+                    ? 'View and cube status'
+                    : 'View controls'}
+                </summary>
+                {!showNet && (
+                  <div className="view-tools">
+                    <div className="button-row">
+                      <button
+                        type="button"
+                        onClick={() => setPose(turnPose(pose, 'U'))}
+                      >
+                        Yaw cube
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setPose(turnPose(pose, 'R'))}
+                      >
+                        Pitch cube
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setPose(HOME_POSE)
+                          setCameraVersion((version) => version + 1)
+                        }}
+                      >
+                        Reset view
+                      </button>
+                    </div>
+                    <output className="muted" aria-label="Inspection pose">
+                      Up {canonicalFaceAt(pose, 'U')} · Front{' '}
+                      {canonicalFaceAt(pose, 'F')} · Right{' '}
+                      {canonicalFaceAt(pose, 'R')}
+                    </output>
+                    <p className="muted">
+                      Drag to orbit. Scroll or pinch to zoom.
+                      {workspace === 'practice' && ' Select a sticker to edit.'}
+                    </p>
+                  </div>
+                )}
+                {workspace === 'solve' && whiteStatus}
+              </details>
+            )}
+            {workspace === 'practice' && whiteStatus}
+          </section>
+          <div
+            className="studio-tools"
+            onFocus={(event) => {
+              if (event.target instanceof HTMLElement)
+                revealSolveControl(event.target)
+            }}
+          >
+            <div id="practice-workspace" hidden={workspace !== 'practice'}>
+              <section
+                className="panel controls-panel"
+                aria-labelledby="control-title"
+                hidden={editing}
+              >
+                <div className="panel-heading">
+                  <h2 id="control-title">Turn controls</h2>
+                  <span className="pill" role="status">
+                    {active ? `${session.queue.length} queued` : 'Ready'}
+                  </span>
+                </div>
+                <div className="controls-body">
+                  <div className="practice-actions">
+                    <button
+                      type="button"
+                      disabled={!validSeed}
+                      onClick={() =>
+                        dispatch({ type: 'scramble', seed: seedNumber })
+                      }
+                    >
+                      Scramble
+                    </button>
+                    <button
+                      type="button"
+                      className="primary"
+                      aria-disabled={Boolean(active)}
+                      onClick={openSolve}
+                    >
+                      Solve this cube
+                    </button>
+                    <button type="button" id="enter-cube" onClick={enterMyCube}>
+                      Enter my cube
+                    </button>
+                  </div>
+                  <p className="muted">
+                    Turns always use the center colors shown on the buttons.
+                  </p>
+                  <div className="turn-grid">
+                    {FACES.map((face) => (
+                      <div
+                        className="turn-face"
+                        key={face}
+                        role="group"
+                        aria-label={`${PALETTE[face].name} face`}
+                      >
+                        {amounts.map((amount) => {
+                          const move = { face, amount }
+                          const label = formatAlgorithm([move])
+                          return (
+                            <button
+                              key={amount}
+                              aria-label={`Turn ${label}`}
+                              type="button"
+                              disabled={editing || queueFull}
+                              onClick={() => enqueue([move], 'face')}
+                            >
+                              {amount === 1 && (
+                                <span
+                                  className="face-dot"
+                                  aria-hidden="true"
+                                  style={stickerStyle(face)}
+                                />
+                              )}
+                              {label}
+                            </button>
+                          )
+                        })}
+                      </div>
+                    ))}
+                  </div>
 
-        <section
-          className="panel history-panel"
-          aria-labelledby="history-title"
-        >
-          <div className="panel-heading">
-            <h2 id="history-title">State history</h2>
-            <span className="pill">
-              {session.cursor + 1} / {session.history.length}
-            </span>
-          </div>
-          <div className="history-body">
-            <ol
-              className="history-list"
-              reversed
-              tabIndex={0}
+                  <div className="button-row control-section">
+                    <button
+                      type="button"
+                      disabled={session.cursor === 0}
+                      onClick={() => dispatch({ type: 'undo' })}
+                    >
+                      Undo
+                    </button>
+                    <button
+                      type="button"
+                      disabled={session.cursor === session.history.length - 1}
+                      onClick={() => dispatch({ type: 'redo' })}
+                    >
+                      Redo
+                    </button>
+                    <button
+                      type="button"
+                      disabled={!active}
+                      onClick={() => dispatch({ type: 'cancel' })}
+                    >
+                      Cancel turns
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => dispatch({ type: 'reset' })}
+                    >
+                      Reset cube
+                    </button>
+                  </div>
+
+                  <details className="control-disclosure">
+                    <summary>Move sequence</summary>
+                    <div className="control-detail">
+                      <label htmlFor="algorithm">Outer-turn sequence</label>
+                      <p className="muted" id="notation-help">
+                        Space-separated U R F D L B with an optional prime (')
+                        or 2.
+                      </p>
+                      <input
+                        id="algorithm"
+                        value={algorithm}
+                        autoComplete="off"
+                        spellCheck={false}
+                        onChange={(event) =>
+                          setAlgorithm(event.currentTarget.value)
+                        }
+                        aria-describedby={
+                          notationError
+                            ? 'notation-help notation-error'
+                            : 'notation-help'
+                        }
+                        aria-invalid={Boolean(notationError)}
+                      />
+                      {notationError ? (
+                        <p className="error" role="alert" id="notation-error">
+                          {notationError}
+                        </p>
+                      ) : (
+                        <div className="inverse">
+                          <span className="muted">Inverse</span>
+                          <output
+                            htmlFor="algorithm"
+                            aria-label="Inverse sequence"
+                          >
+                            {formatAlgorithm(inverse) || '—'}
+                          </output>
+                        </div>
+                      )}
+                      {session.queue.length + moves.length > MAX_QUEUE && (
+                        <p className="error">
+                          The turn queue holds up to {MAX_QUEUE} moves.
+                        </p>
+                      )}
+                      <div className="button-row">
+                        <button
+                          type="button"
+                          className="primary"
+                          disabled={!canRun}
+                          onClick={() => enqueue(moves, 'sequence')}
+                        >
+                          Apply sequence
+                        </button>
+                        <button
+                          type="button"
+                          disabled={!canRun}
+                          onClick={() => enqueue(inverse, 'inverse')}
+                        >
+                          Apply inverse
+                        </button>
+                      </div>
+                    </div>
+                  </details>
+
+                  <details className="control-disclosure">
+                    <summary>Scramble settings</summary>
+                    <div className="control-detail">
+                      <label htmlFor="seed">Scramble seed</label>
+                      <input
+                        id="seed"
+                        inputMode="numeric"
+                        value={seed}
+                        onChange={(event) => setSeed(event.currentTarget.value)}
+                        aria-invalid={!validSeed}
+                        aria-describedby="seed-help"
+                      />
+                      <p
+                        className={validSeed ? 'muted' : 'error'}
+                        id="seed-help"
+                      >
+                        Use a whole number from 0 to 4,294,967,295. Scrambles
+                        apply 25 legal turns from solved.
+                      </p>
+                    </div>
+                  </details>
+                </div>
+              </section>
+
+              {session.draft && validation && (
+                <DraftEditor
+                  ref={draftEditorRef}
+                  draft={session.draft}
+                  selected={selected}
+                  validation={validation}
+                  assistance={assistance}
+                  checkPaused={checkPaused}
+                  onCancelCheck={() => setCancelledCheck(session.draft)}
+                  onCheckAgain={() => {
+                    setCancelledCheck(null)
+                    setCheckAttempt((attempt) => attempt + 1)
+                  }}
+                  onSelect={selectSticker}
+                  onPaint={paint}
+                  onBlank={blankDraft}
+                  onDiscard={() => endDraft(false)}
+                  onLoad={(next) => {
+                    dispatch({ type: 'load-draft', facelets: next })
+                    setSelected(null)
+                  }}
+                  onApply={() => endDraft(true)}
+                  onSolve={solveDraft}
+                  onUseConfirmed={useConfirmed}
+                />
+              )}
+            </div>
+            <div id="solve-workspace" hidden={workspace !== 'solve'}>
+              <SolutionTutor
+                key={`tutor-${sessionVersion}`}
+                lab={lab}
+                act={act}
+                instant={instant}
+                hint={hint}
+                hintOverride={hintOverride}
+                setHint={setHint}
+                notation={notation}
+                setNotation={setNotation}
+                speed={speed}
+                setSpeed={setSpeed}
+                onEnterCube={enterMyCube}
+              />
+            </div>
+            <details
+              className="panel history-panel"
               aria-labelledby="history-title"
             >
-              {[...session.history]
-                .reverse()
-                .map(({ revision: step, command }) => (
-                  <li
-                    key={step}
-                    aria-current={step === revision ? 'step' : undefined}
-                  >
-                    <span className="revision">{step}</span>
-                    <span>
-                      {commandLabel(command)}
-                      {command.kind === 'scramble' && (
-                        <small>{formatAlgorithm(command.moves)}</small>
-                      )}
-                    </span>
-                    {command.kind === 'turn' && <small>{command.source}</small>}
-                  </li>
-                ))}
-            </ol>
-            <details className="serialization">
-              <summary>Playable facelet string</summary>
-              <output aria-label="Playable state">{playable.join('')}</output>
+              <summary className="history-summary">
+                <span id="history-title">State history</span>
+                <span className="pill">
+                  {session.cursor + 1} / {session.history.length}
+                </span>
+              </summary>
+              <div className="history-body">
+                <ol
+                  className="history-list"
+                  reversed
+                  tabIndex={0}
+                  aria-labelledby="history-title"
+                >
+                  {[...session.history]
+                    .reverse()
+                    .map(({ revision: step, command }) => (
+                      <li
+                        key={step}
+                        aria-current={step === revision ? 'step' : undefined}
+                      >
+                        <span className="revision">{step}</span>
+                        <span>
+                          {commandLabel(command)}
+                          {command.kind === 'scramble' && (
+                            <small>{formatAlgorithm(command.moves)}</small>
+                          )}
+                        </span>
+                        {command.kind === 'turn' && (
+                          <small>{command.source}</small>
+                        )}
+                      </li>
+                    ))}
+                </ol>
+                <details className="serialization">
+                  <summary>Playable facelet string</summary>
+                  <output aria-label="Playable state">
+                    {playable.join('')}
+                  </output>
+                </details>
+              </div>
             </details>
-            <button type="button" onClick={restart}>
-              Reset session
-            </button>
           </div>
-        </section>
+        </div>
+        <div id="analyze-workspace" hidden={workspace !== 'analyze'}>
+          <InferenceLab
+            key={`inference-${sessionVersion}`}
+            draft={session.draft}
+            proofEpoch={lab.proofEpoch}
+            reports={lab.reports}
+            hint={hint}
+            onSolveIdentified={solveEntered}
+          />
+        </div>
+        <div id="strategy-workspace" hidden={workspace !== 'strategy'}>
+          <StrategyLab
+            key={`strategy-${sessionVersion}`}
+            playable={playable.join('')}
+          />
+        </div>
       </div>
-      <SolutionTutor
-        key={`tutor-${sessionVersion}`}
-        lab={lab}
-        act={act}
-        instant={instant}
-        hint={hint}
-        hintOverride={hintOverride}
-        setHint={setHint}
-        notation={notation}
-        setNotation={setNotation}
-        speed={speed}
-        setSpeed={setSpeed}
-      />
-      <InferenceLab
-        key={`inference-${sessionVersion}`}
-        draft={session.draft}
-        proofEpoch={lab.proofEpoch}
-        reports={lab.reports}
-        hint={hint}
-      />
-      <StrategyLab
-        key={`strategy-${sessionVersion}`}
-        playable={playable.join('')}
-      />
       <footer>
-        Cube state and edits live in this tab. Reload or reset the session to
-        clear them.
+        Your work stays in this tab until you reload or reset the session.
       </footer>
     </main>
   )
